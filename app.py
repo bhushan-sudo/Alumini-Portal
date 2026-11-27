@@ -5,6 +5,7 @@ from fastapi.templating import Jinja2Templates
 from typing import Optional
 import os
 import shutil
+import tempfile
 import database as db
 from auth import hash_password, verify_password, create_session_token, decode_session_token
 
@@ -12,20 +13,20 @@ from auth import hash_password, verify_password, create_session_token, decode_se
 app = FastAPI(title="Alumni Tracking & Networking Portal")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+IS_WRITABLE = os.access(BASE_DIR, os.W_OK) and not os.environ.get("VERCEL")
+UPLOADS_DIR = os.path.join(BASE_DIR, "uploads") if IS_WRITABLE else os.path.join(tempfile.gettempdir(), "uploads")
 
-# Ensure directories exist BEFORE mounting as static
-os.makedirs(os.path.join(BASE_DIR, "uploads", "avatars"), exist_ok=True)
-os.makedirs(os.path.join(BASE_DIR, "static", "css"), exist_ok=True)
+# Ensure writable upload directory exists BEFORE mounting as static
+os.makedirs(os.path.join(UPLOADS_DIR, "avatars"), exist_ok=True)
 
-app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
-app.mount("/uploads", StaticFiles(directory=os.path.join(BASE_DIR, "uploads")), name="uploads")
+if os.path.isdir(os.path.join(BASE_DIR, "static")):
+    app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
-# Initialize DB on startup
-@app.on_event("startup")
-async def on_startup():
-    db.init_db()
+# Initialize DB immediately (safe for both local uvicorn and serverless like Vercel)
+db.init_db()
 
 # ─── Auth Helpers ────────────────────────────────────────────────────────────
 
@@ -267,7 +268,7 @@ async def profile_save(
         _, ext = os.path.splitext(avatar_file.filename.lower())
         if ext in allowed_exts:
             safe_name = f"user_{user['id']}{ext}"
-            save_path = os.path.join(BASE_DIR, "uploads", "avatars", safe_name)
+            save_path = os.path.join(UPLOADS_DIR, "avatars", safe_name)
             with open(save_path, "wb") as out_f:
                 shutil.copyfileobj(avatar_file.file, out_f)
             avatar_url = f"/uploads/avatars/{safe_name}"

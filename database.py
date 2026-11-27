@@ -1,9 +1,14 @@
 import sqlite3
 import os
+import tempfile
 from typing import Optional, List, Dict, Any
 from auth import hash_password
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "portal.db")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if os.environ.get("VERCEL") or not os.access(BASE_DIR, os.W_OK):
+    DB_PATH = os.path.join(tempfile.gettempdir(), "portal.db")
+else:
+    DB_PATH = os.path.join(BASE_DIR, "portal.db")
 
 def get_db_connection():
     """Returns a sqlite3 connection with Row factory enabled."""
