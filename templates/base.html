@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Alumni Tracking & Networking Portal{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+  <!-- Navigation Bar -->
+  <nav class="navbar">
+    <div class="nav-container">
+      <a href="/" class="brand">
+        🎓 Alumni Tracking &amp; Networking Portal
+        {% if current_user %}
+          <span class="brand-badge badge-{{ current_user.role }}">
+            {{ current_user.role | upper }} PANEL
+          </span>
+        {% endif %}
+      </a>
+
+      <div class="nav-links">
+        {% if current_user %}
+          {% if current_user.role == 'admin' %}
+            <a href="/dashboard/admin" class="nav-item">Admin Dashboard</a>
+          {% elif current_user.role == 'alumni' %}
+            <a href="/dashboard/alumni" class="nav-item">Alumni Dashboard</a>
+          {% elif current_user.role == 'student' %}
+            <a href="/dashboard/student" class="nav-item">Student Dashboard</a>
+          {% endif %}
+
+          <a href="/profile" class="nav-item">My Profile</a>
+          
+          <div class="nav-user">
+            {% if current_user_profile and current_user_profile.avatar_url %}
+              <img src="{{ current_user_profile.avatar_url }}" alt="Avatar" class="user-avatar-sm">
+            {% else %}
+              <span class="user-avatar-sm">{{ current_user.full_name[0] | upper }}</span>
+            {% endif %}
+            <span style="font-size: 0.9rem; font-weight: 600;">{{ current_user.full_name }}</span>
+            <a href="/logout" class="btn btn-secondary btn-sm" style="margin-left: 0.5rem;">Logout</a>
+          </div>
+        {% else %}
+          <a href="/" class="nav-item">Home</a>
+          <a href="/login" class="btn btn-primary btn-sm">Sign In</a>
+        {% endif %}
+      </div>
+    </div>
+  </nav>
+
+  <!-- Flash Messages / Alerts Container -->
+  <div class="container" style="padding-top: 1rem; padding-bottom: 0;">
+    {% if success_msg %}
+      <div class="alert alert-success">
+        <span>✅ {{ success_msg }}</span>
+      </div>
+    {% endif %}
+    {% if error_msg %}
+      <div class="alert alert-danger">
+        <span>⚠️ {{ error_msg }}</span>
+      </div>
+    {% endif %}
+    {% if info_msg %}
+      <div class="alert alert-info">
+        <span>ℹ️ {{ info_msg }}</span>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Main Page Content -->
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div style="max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; align-items: center;">
+      <span>&copy; {{ 2026 }} Alumni Tracking &amp; Networking Portal. All Rights Reserved.</span>
+      <span style="font-size: 0.8rem; color: #64748b;">Role Segregated &bull; Secure Hashed Passwords &bull; Verified Connection Messaging</span>
+    </div>
+  </footer>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

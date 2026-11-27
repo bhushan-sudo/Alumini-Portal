@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile - Alumni Tracking & Networking Portal{% endblock %}
+
+{% block content %}
+<div style="max-width: 820px; margin: 1rem auto;">
+
+  {% if not profile or not (profile.department or profile.company or profile.roll_number) %}
+    <div class="alert alert-warning">
+      <span>🔔 <strong>Profile Incomplete:</strong> Please provide your details and profile image to activate all portal networking features.</span>
+    </div>
+  {% endif %}
+
+  <div class="card">
+    <div class="card-header">
+      <div style="display: flex; align-items: center; gap: 0.75rem;">
+        <h2 class="card-title">Manage Profile</h2>
+        <span class="badge badge-{{ current_user.role }}">
+          {{ current_user.role | upper }}
+        </span>
+      </div>
+      <span style="font-size: 0.85rem; color: var(--text-muted);">
+        Account ID: #{{ current_user.id }}
+      </span>
+    </div>
+
+    <form method="POST" action="/profile/save" enctype="multipart/form-data">
+      
+      <!-- Profile Header / Avatar Section -->
+      <div class="profile-banner">
+        <div style="position: relative;">
+          {% if profile and profile.avatar_url %}
+            <img src="{{ profile.avatar_url }}" alt="Profile Avatar" class="profile-avatar-lg" id="avatarPreview">
+          {% else %}
+            <div class="profile-avatar-lg" id="avatarPreview" style="display: flex; align-items: center; justify-content: center; font-size: 2rem; color: #64748b; background: #e2e8f0;">
+              {{ current_user.full_name[0] | upper }}
+            </div>
+          {% endif %}
+        </div>
+
+        <div style="flex: 1;">
+          <h3 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 0.25rem;">
+            {{ current_user.full_name }}
+          </h3>
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+            {{ current_user.email }} &bull; Role: <strong>{{ current_user.role | title }}</strong>
+          </p>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" style="font-size: 0.82rem;">Upload Profile Image (JPEG, PNG, WebP)</label>
+            <input type="file" name="avatar_file" id="avatarFileInput" accept="image/*" class="form-control" style="font-size: 0.85rem; padding: 0.35rem 0.6rem;">
+          </div>
+        </div>
+      </div>
+
+      <!-- Basic Identity Fields -->
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label" for="full_name">Full Name</label>
+          <input type="text" id="full_name" name="full_name" class="form-control" value="{{ current_user.full_name }}" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="email">Email Address</label>
+          <input type="email" id="email" class="form-control" value="{{ current_user.email }}" readonly disabled style="background-color: #f8fafc; color: #64748b;">
+          <div class="form-help">Email cannot be altered once registered.</div>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label" for="phone">Phone / Contact Number</label>
+          <input type="tel" id="phone" name="phone" class="form-control" placeholder="+91 9876543210" value="{{ profile.phone if profile else '' }}">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="department">Department / Branch</label>
+          <select id="department" name="department" class="form-control">
+            <option value="Computer Science & Engineering" {% if profile and profile.department == 'Computer Science & Engineering' %}selected{% endif %}>Computer Science & Engineering</option>
+            <option value="Information Technology" {% if profile and profile.department == 'Information Technology' %}selected{% endif %}>Information Technology</option>
+            <option value="Electronics & Communication" {% if profile and profile.department == 'Electronics & Communication' %}selected{% endif %}>Electronics & Communication</option>
+            <option value="Mechanical Engineering" {% if profile and profile.department == 'Mechanical Engineering' %}selected{% endif %}>Mechanical Engineering</option>
+            <option value="Civil Engineering" {% if profile and profile.department == 'Civil Engineering' %}selected{% endif %}>Civil Engineering</option>
+            <option value="Data Science & AI" {% if profile and profile.department == 'Data Science & AI' %}selected{% endif %}>Data Science & AI</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- ROLE-SPECIFIC FIELDS FOR ALUMNI -->
+      {% if current_user.role == 'alumni' %}
+        <div style="background-color: #eff6ff; padding: 1.25rem; border-radius: var(--radius); border: 1px solid #bfdbfe; margin-bottom: 1.25rem;">
+          <h4 style="font-size: 0.95rem; font-weight: 700; color: #1e40af; margin-bottom: 0.75rem;">
+            💼 Alumni Professional Details
+          </h4>
+
+          <div class="grid grid-2">
+            <div class="form-group">
+              <label class="form-label" for="company">Current Company / Organization</label>
+              <input type="text" id="company" name="company" class="form-control" placeholder="e.g. Google, Microsoft, Infosys" value="{{ profile.company if profile else '' }}">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="designation">Current Role / Designation</label>
+              <input type="text" id="designation" name="designation" class="form-control" placeholder="e.g. Senior Software Engineer" value="{{ profile.designation if profile else '' }}">
+            </div>
+          </div>
+
+          <div class="grid grid-3">
+            <div class="form-group">
+              <label class="form-label" for="batch_year">Graduation Batch Year</label>
+              <input type="number" id="batch_year" name="batch_year" class="form-control" placeholder="e.g. 2022" value="{{ profile.batch_year if profile and profile.batch_year else '' }}" min="1980" max="2026">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="experience_years">Experience (Years)</label>
+              <input type="number" id="experience_years" name="experience_years" class="form-control" placeholder="e.g. 3" value="{{ profile.experience_years if profile and profile.experience_years else '' }}" min="0" max="50">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="linkedin_url">LinkedIn Profile URL</label>
+              <input type="url" id="linkedin_url" name="linkedin_url" class="form-control" placeholder="https://linkedin.com/in/username" value="{{ profile.linkedin_url if profile else '' }}">
+            </div>
+          </div>
+        </div>
+      {% endif %}
+
+      <!-- ROLE-SPECIFIC FIELDS FOR FRESHER STUDENT -->
+      {% if current_user.role == 'student' %}
+        <div style="background-color: #ecfdf5; padding: 1.25rem; border-radius: var(--radius); border: 1px solid #a7f3d0; margin-bottom: 1.25rem;">
+          <h4 style="font-size: 0.95rem; font-weight: 700; color: #065f46; margin-bottom: 0.75rem;">
+            🎓 Student Academic & Placement Details
+          </h4>
+
+          <div class="grid grid-3">
+            <div class="form-group">
+              <label class="form-label" for="roll_number">Roll Number / USN</label>
+              <input type="text" id="roll_number" name="roll_number" class="form-control" placeholder="e.g. 1MS21CS042" value="{{ profile.roll_number if profile else '' }}">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="current_semester">Current Semester</label>
+              <select id="current_semester" name="current_semester" class="form-control">
+                {% for sem in range(1, 9) %}
+                  <option value="{{ sem }}" {% if profile and profile.current_semester == sem %}selected{% endif %}>Semester {{ sem }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="cgpa">Current CGPA / Percentage</label>
+              <input type="text" id="cgpa" name="cgpa" class="form-control" placeholder="e.g. 8.65 / 10" value="{{ profile.cgpa if profile else '' }}">
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <div class="form-group">
+              <label class="form-label" for="career_interest">Career Interests / Domains</label>
+              <input type="text" id="career_interest" name="career_interest" class="form-control" placeholder="e.g. Cloud, Full Stack, AI/ML, Cyber Security" value="{{ profile.career_interest if profile else '' }}">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="resume_url">Resume / Portfolio Link</label>
+              <input type="url" id="resume_url" name="resume_url" class="form-control" placeholder="https://drive.google.com/... or portfolio link" value="{{ profile.resume_url if profile else '' }}">
+            </div>
+          </div>
+        </div>
+      {% endif %}
+
+      <!-- ROLE-SPECIFIC FIELDS FOR ADMIN -->
+      {% if current_user.role == 'admin' %}
+        <div style="background-color: #faf5ff; padding: 1.25rem; border-radius: var(--radius); border: 1px solid #e9d5ff; margin-bottom: 1.25rem;">
+          <h4 style="font-size: 0.95rem; font-weight: 700; color: #6b21a8; margin-bottom: 0.75rem;">
+            🏛️ Institutional HOD Authority Details
+          </h4>
+
+          <div class="form-group">
+            <label class="form-label" for="designation">Academic Designation</label>
+            <input type="text" id="designation" name="designation" class="form-control" placeholder="Head of Department (HOD)" value="{{ profile.designation if profile else 'Head of Department (HOD)' }}">
+          </div>
+        </div>
+      {% endif %}
+
+      <!-- Skills and Bio -->
+      <div class="form-group">
+        <label class="form-label" for="skills">Skills &amp; Technologies (Comma-separated)</label>
+        <input type="text" id="skills" name="skills" class="form-control" placeholder="Python, FastAPI, React, SQL, Cloud Computing, Docker" value="{{ profile.skills if profile else '' }}">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="bio">Professional Bio / About Me</label>
+        <textarea id="bio" name="bio" class="form-control" rows="3" placeholder="Brief overview of background, interests, and how you can help or learn...">{{ profile.bio if profile else '' }}</textarea>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border);">
+        {% if current_user.role == 'admin' %}
+          <a href="/dashboard/admin" class="btn btn-secondary">Cancel</a>
+        {% elif current_user.role == 'alumni' %}
+          <a href="/dashboard/alumni" class="btn btn-secondary">Cancel</a>
+        {% else %}
+          <a href="/dashboard/student" class="btn btn-secondary">Cancel</a>
+        {% endif %}
+        
+        <button type="submit" class="btn btn-primary">
+          💾 Save &amp; Update Profile
+        </button>
+      </div>
+
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Image preview on client side
+  const fileInput = document.getElementById('avatarFileInput');
+  const preview = document.getElementById('avatarPreview');
+
+  if (fileInput) {
+    fileInput.addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = function(evt) {
+          if (preview.tagName === 'IMG') {
+            preview.src = evt.target.result;
+          } else {
+            const newImg = document.createElement('img');
+            newImg.id = 'avatarPreview';
+            newImg.src = evt.target.result;
+            newImg.className = 'profile-avatar-lg';
+            preview.parentNode.replaceChild(newImg, preview);
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+  }
+</script>
+{% endblock %}

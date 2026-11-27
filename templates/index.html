@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Home - Alumni Tracking & Networking Portal{% endblock %}
+
+{% block content %}
+<div style="text-align: center; margin-bottom: 2.5rem; margin-top: 1rem;">
+  <div style="font-size: 3rem; margin-bottom: 0.75rem;">🎓</div>
+  <h1 style="font-size: 2.2rem; font-weight: 800; color: #1e3a8a; margin-bottom: 0.6rem;">
+    Alumni Tracking &amp; Networking Portal
+  </h1>
+  <p style="font-size: 1.05rem; color: #475569; max-width: 680px; margin: 0 auto 1.75rem auto;">
+    A role-based platform connecting the College Administration (HOD), Placed Alumni, and Fresher Students.
+    Connect through verified message requests, explore career opportunities, and join institutional events.
+  </p>
+  <a href="/login" class="btn btn-primary" style="font-size: 1rem; padding: 0.75rem 2.5rem;">
+    Sign In to Portal →
+  </a>
+</div>
+
+<!-- Security highlight -->
+<div class="card" style="background: #f8fafc; border-left: 4px solid var(--primary);">
+  <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 0.6rem;">
+    🛡️ Smart Login &amp; Verified Messaging
+  </h3>
+  <ul style="padding-left: 1.25rem; font-size: 0.92rem; color: #475569; line-height: 1.8;">
+    <li><strong>One Login Page:</strong> Enter your email and password — the portal detects your role and routes you to the right dashboard automatically.</li>
+    <li><strong>No Cross-Panel Access:</strong> Each account is strictly bound to its registered role. No alternate access.</li>
+    <li><strong>Verified Messaging:</strong> Direct chat is locked until a formal message request is explicitly accepted by the receiver.</li>
+  </ul>
+</div>
+{% endblock %}

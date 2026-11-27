@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}Login - Alumni Tracking & Networking Portal{% endblock %}
+
+{% block content %}
+<div style="max-width: 420px; margin: 3rem auto;">
+  <div class="card" style="box-shadow: var(--shadow-lg);">
+
+    <!-- Header -->
+    <div style="text-align: center; margin-bottom: 1.75rem;">
+      <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🎓</div>
+      <h2 style="font-size: 1.55rem; font-weight: 800; color: var(--text-main); margin-bottom: 0.3rem;">
+        Welcome Back
+      </h2>
+      <p style="font-size: 0.88rem; color: var(--text-muted);">
+        Sign in with your registered email and password.<br>
+        You'll be taken to your panel automatically.
+      </p>
+    </div>
+
+    <!-- Error Alert -->
+    {% if error %}
+      <div class="alert alert-danger" style="font-size: 0.88rem; margin-bottom: 1.25rem;">
+        <span>🚫 {{ error }}</span>
+      </div>
+    {% endif %}
+
+    <!-- Login Form -->
+    <form method="POST" action="/login">
+      <div class="form-group">
+        <label class="form-label" for="email">Email Address</label>
+        <input
+          type="email"
+          id="email"
+          name="email"
+          class="form-control"
+          placeholder="Enter your registered email"
+          value="{{ prefill_email or '' }}"
+          required
+          autofocus
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <input
+          type="password"
+          id="password"
+          name="password"
+          class="form-control"
+          placeholder="Enter your password"
+          required
+        >
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-block" style="margin-top: 1.1rem; padding: 0.7rem;">
+        Sign In →
+      </button>
+    </form>
+
+    <!-- Register Links -->
+    <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border);">
+      <p style="text-align: center; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.85rem;">
+        New here? Create an account for your role:
+      </p>
+      <div style="display: flex; gap: 0.5rem;">
+        <a href="/register/alumni" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center; font-size: 0.8rem;">
+          💼 Alumni
+        </a>
+        <a href="/register/student" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center; font-size: 0.8rem;">
+          🎓 Student
+        </a>
+        <a href="/register/admin" class="btn btn-secondary btn-sm" style="flex: 1; text-align: center; font-size: 0.8rem;">
+          🏛️ Admin
+        </a>
+      </div>
+    </div>
+
+    <!-- Default hint (remove in production) -->
+    <div style="margin-top: 1rem; padding: 0.6rem 0.75rem; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: var(--radius); font-size: 0.78rem; color: #64748b; text-align: center;">
+      🔑 Default Admin: <code>admin@portal.edu</code> / <code>admin123</code>
+    </div>
+
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Register - {{ role_title }} Portal{% endblock %}
+
+{% block content %}
+<div style="max-width: 480px; margin: 2rem auto;">
+  <div class="card" style="box-shadow: var(--shadow-lg);">
+    <div style="text-align: center; margin-bottom: 1.5rem;">
+      <span class="badge badge-{{ role }}" style="font-size: 0.85rem; padding: 0.3rem 0.8rem; margin-bottom: 0.75rem;">
+        {{ role | upper }} REGISTRATION
+      </span>
+      <h2 style="font-size: 1.5rem; font-weight: 700; color: var(--text-main);">
+        Join as {{ role_title }}
+      </h2>
+      <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem;">
+        Create your role-locked account. After registration, complete your profile.
+      </p>
+    </div>
+
+    {% if error %}
+      <div class="alert alert-danger" style="font-size: 0.88rem; margin-bottom: 1rem;">
+        <span>🚫 {{ error }}</span>
+      </div>
+    {% endif %}
+
+    <form method="POST" action="/register/{{ role }}">
+      <div class="form-group">
+        <label class="form-label" for="full_name">Full Name</label>
+        <input type="text" id="full_name" name="full_name" class="form-control" placeholder="e.g. Alex Johnson" required autofocus>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="email">Institutional / Personal Email</label>
+        <input type="email" id="email" name="email" class="form-control" placeholder="alex@portal.edu" required>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <input type="password" id="password" name="password" class="form-control" placeholder="Minimum 6 characters" required minlength="6">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="confirm_password">Confirm Password</label>
+        <input type="password" id="confirm_password" name="confirm_password" class="form-control" placeholder="Re-type password" required minlength="6">
+      </div>
+
+      {% if role == 'admin' %}
+        <div class="form-group">
+          <label class="form-label" for="admin_key">HOD Authorization Key</label>
+          <input type="password" id="admin_key" name="admin_key" class="form-control" placeholder="Enter HOD security key (default: hod2026)" required>
+          <div class="form-help">Protects HOD panel registration from unauthorized access. (Default key: <code>hod2026</code>)</div>
+        </div>
+      {% endif %}
+
+      <button type="submit" class="btn btn-primary btn-block" style="margin-top: 1rem; {% if role == 'admin' %}background-color: #6b21a8; border-color: #6b21a8;{% elif role == 'student' %}background-color: #059669; border-color: #059669;{% endif %}">
+        Create {{ role_title }} Account
+      </button>
+    </form>
+
+    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); text-align: center; font-size: 0.88rem;">
+      <span style="color: var(--text-muted);">Already registered?</span>
+      <a href="/login/{{ role }}" style="font-weight: 600; margin-left: 0.25rem;">Sign In</a>
+    </div>
+  </div>
+
+  <div style="text-align: center; margin-top: 1rem;">
+    <a href="/" style="font-size: 0.85rem; color: var(--text-muted);">← Return to Portal Hub</a>
+  </div>
+</div>
+{% endblock %}
