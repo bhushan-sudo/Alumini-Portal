@@ -2,26 +2,88 @@ import sqlite3
 import os
 import tempfile
 from typing import Optional, List, Dict, Any
+from dotenv import load_dotenv
 from auth import hash_password
 
+load_dotenv()
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+USE_POSTGRES = bool(DATABASE_URL)
+
+if USE_POSTGRES:
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg2.IntegrityError)
+else:
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError,)
+
 if os.environ.get("VERCEL") or not os.access(BASE_DIR, os.W_OK):
     DB_PATH = os.path.join(tempfile.gettempdir(), "portal.db")
 else:
     DB_PATH = os.path.join(BASE_DIR, "portal.db")
 
+
+class _PgConnWrapper:
+    """Thin wrapper making psycopg2 connection behave like sqlite3.Connection."""
+    def __init__(self, pg_conn):
+        self._conn = pg_conn
+
+    def execute(self, sql: str, params: tuple = ()):
+        cur = self._conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(sql.replace("?", "%s"), params)
+        return cur
+
+    def cursor(self):
+        return _PgCursorWrapper(self._conn.cursor(cursor_factory=RealDictCursor))
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
+class _PgCursorWrapper:
+    def __init__(self, cur):
+        self._cur = cur
+
+    def execute(self, sql: str, params: tuple = ()):
+        self._cur.execute(sql.replace("?", "%s"), params)
+        return self
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+
+def _insert_id(cursor, sql: str, params: tuple = ()) -> int:
+    """Executes an INSERT and returns the generated id for both SQLite and Postgres."""
+    if USE_POSTGRES:
+        cursor.execute(sql.rstrip().rstrip(";") + " RETURNING id", params)
+        row = cursor.fetchone()
+        return row["id"]
+    cursor.execute(sql, params)
+    return cursor.lastrowid
+
+
 def get_db_connection():
-    """Returns a sqlite3 connection with Row factory enabled."""
+    """Returns a database connection (Supabase Postgres if DATABASE_URL is set, else SQLite)."""
+    if USE_POSTGRES:
+        return _PgConnWrapper(psycopg2.connect(DATABASE_URL))
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
-def init_db():
-    """Initializes tables and seeds the default admin account if not present."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
+def _init_sqlite_tables(cursor):
+    """Creates SQLite tables when running without Supabase Postgres."""
     # Users Table
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS users (
@@ -165,16 +227,24 @@ def init_db():
     );
     ''')
 
+
+def init_db():
+    """Initializes tables (SQLite) and seeds the default admin account if not present."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    if not USE_POSTGRES:
+        _init_sqlite_tables(cursor)
+
     # Seed Default Admin (HOD)
     cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
     admin = cursor.fetchone()
     if not admin:
         admin_pwd = hash_password("admin123")
-        cursor.execute('''
+        admin_id = _insert_id(cursor, '''
             INSERT INTO users (email, password_hash, role, full_name)
             VALUES (?, ?, 'admin', 'Dr. Ramesh Sharma (HOD - CSE)')
         ''', ("admin@portal.edu", admin_pwd))
-        admin_id = cursor.lastrowid
         cursor.execute('''
             INSERT INTO profiles (user_id, department, designation, bio)
             VALUES (?, 'Computer Science & Engineering', 'Head of Department (HOD)', 'Overseeing student career guidance and alumni networking.')
@@ -206,11 +276,11 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
 def create_user(email: str, password_hash: str, role: str, full_name: str) -> int:
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute(
+    user_id = _insert_id(
+        cursor,
         "INSERT INTO users (email, password_hash, role, full_name) VALUES (?, ?, ?, ?)",
         (email.strip().lower(), password_hash, role, full_name.strip())
     )
-    user_id = cursor.lastrowid
     conn.commit()
     conn.close()
     return user_id
@@ -306,7 +376,7 @@ def send_message_request(sender_id: int, receiver_id: int, initial_message: str 
         ''', (sender_id, receiver_id, initial_message.strip()))
         conn.commit()
         success = True
-    except sqlite3.IntegrityError:
+    except INTEGRITY_ERRORS:
         success = False
     finally:
         conn.close()
@@ -388,11 +458,10 @@ def insert_message(sender_id: int, receiver_id: int, content: str) -> Optional[i
         return None
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
+    msg_id = _insert_id(cursor, '''
         INSERT INTO messages (sender_id, receiver_id, content)
         VALUES (?, ?, ?)
     ''', (sender_id, receiver_id, content.strip()))
-    msg_id = cursor.lastrowid
     conn.commit()
     conn.close()
     return msg_id
@@ -417,11 +486,10 @@ def get_conversation_history(user_a: int, user_b: int) -> List[Dict[str, Any]]:
 def create_job(posted_by: int, title: str, company: str, location: str, job_type: str, salary_range: str, description: str, requirements: str, apply_link: str) -> int:
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
+    job_id = _insert_id(cursor, '''
         INSERT INTO jobs (posted_by, title, company, location, job_type, salary_range, description, requirements, apply_link)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (posted_by, title.strip(), company.strip(), location.strip(), job_type, salary_range.strip(), description.strip(), requirements.strip(), apply_link.strip()))
-    job_id = cursor.lastrowid
     conn.commit()
     conn.close()
     return job_id
@@ -460,7 +528,7 @@ def apply_for_job(job_id: int, student_id: int, note: str = "") -> bool:
         ''', (job_id, student_id, note.strip()))
         conn.commit()
         success = True
-    except sqlite3.IntegrityError:
+    except INTEGRITY_ERRORS:
         success = False
     finally:
         conn.close()
@@ -484,11 +552,10 @@ def get_job_applications(job_id: int) -> List[Dict[str, Any]]:
 def create_event(created_by: int, title: str, description: str, event_date: str, event_time: str, venue: str, category: str) -> int:
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
+    event_id = _insert_id(cursor, '''
         INSERT INTO events (created_by, title, description, event_date, event_time, venue, category)
         VALUES (?, ?, ?, ?, ?, ?, ?)
     ''', (created_by, title.strip(), description.strip(), event_date.strip(), event_time.strip(), venue.strip(), category.strip()))
-    event_id = cursor.lastrowid
     conn.commit()
     conn.close()
     return event_id
@@ -526,7 +593,7 @@ def join_event(event_id: int, user_id: int) -> bool:
         ''', (event_id, user_id))
         conn.commit()
         success = True
-    except sqlite3.IntegrityError:
+    except INTEGRITY_ERRORS:
         success = False
     finally:
         conn.close()
@@ -551,11 +618,10 @@ def get_event_attendees(event_id: int) -> List[Dict[str, Any]]:
 def create_notification(sender_id: int, target_role: str, title: str, content: str) -> int:
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
+    nid = _insert_id(cursor, '''
         INSERT INTO notifications (sender_id, target_role, title, content)
         VALUES (?, ?, ?, ?)
     ''', (sender_id, target_role, title.strip(), content.strip()))
-    nid = cursor.lastrowid
     conn.commit()
     conn.close()
     return nid

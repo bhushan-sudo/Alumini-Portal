@@ -4,9 +4,13 @@ import secrets
 import json
 import base64
 import time
+import os
 from typing import Optional, Dict, Any
+from dotenv import load_dotenv
 
-SECRET_KEY = "alumini-networking-portal-super-secret-key-change-in-prod"
+load_dotenv()
+
+SECRET_KEY = os.environ.get("SECRET_KEY", "alumini-networking-portal-super-secret-key-change-in-prod")
 
 def hash_password(password: str) -> str:
     """Hashes a password using PBKDF2 with SHA-256 and a random salt."""
