@@ -1,0 +1,42 @@
+# ── Python ───────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+
+# ── Database (local SQLite – do not commit) ──
+*.db
+*.sqlite
+*.sqlite3
+
+# ── Uploaded user files ───────────────────────
+uploads/
+
+# ── Environment / Secrets ─────────────────────
+.env
+.env.*
+*.env
+
+# ── IDE / Editor ──────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Logs ──────────────────────────────────────
+*.log
+
+# ── Misc ──────────────────────────────────────
+*.bak
+*.tmp
