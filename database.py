@@ -76,7 +76,10 @@ def _insert_id(cursor, sql: str, params: tuple = ()) -> int:
 def get_db_connection():
     """Returns a database connection (Supabase Postgres if DATABASE_URL is set, else SQLite)."""
     if USE_POSTGRES:
-        return _PgConnWrapper(psycopg2.connect(DATABASE_URL))
+        kwargs = {"connect_timeout": 5}
+        if "sslmode=" not in DATABASE_URL:
+            kwargs["sslmode"] = "require"
+        return _PgConnWrapper(psycopg2.connect(DATABASE_URL, **kwargs))
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")

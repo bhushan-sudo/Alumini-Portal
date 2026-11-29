@@ -25,8 +25,12 @@ app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
-# Initialize DB immediately (safe for both local uvicorn and serverless like Vercel)
-db.init_db()
+# Initialize DB safely (prevents opaque 500 FUNCTION_INVOCATION_FAILED on serverless)
+DB_INIT_ERROR = None
+try:
+    db.init_db()
+except Exception as exc:
+    DB_INIT_ERROR = str(exc)
 
 # ─── Auth Helpers ────────────────────────────────────────────────────────────
 
@@ -94,11 +98,38 @@ async def index(request: Request):
     if user:
         # Redirect already logged-in users to their dashboard
         return RedirectResponse(f"/dashboard/{user['role']}", status_code=303)
-    return templates.TemplateResponse("index.html", {"request": request,
-                                                      "current_user": None,
-                                                      "current_user_profile": None,
-                                                      "success_msg": request.query_params.get("success"),
-                                                      "error_msg": request.query_params.get("error")})
+
+    if DB_INIT_ERROR:
+        return templates.TemplateResponse("index.html", {
+            "request": request,
+            "current_user": None,
+            "current_user_profile": None,
+            "stats": {"alumni_count": 0, "student_count": 0, "jobs_count": 0, "events_count": 0},
+            "recent_jobs": [],
+            "recent_events": [],
+            "success_msg": None,
+            "error_msg": f"Database connection error: {DB_INIT_ERROR}",
+        })
+
+    all_jobs = db.get_all_jobs()
+    all_events = db.get_all_events()
+    stats = {
+        "alumni_count": len(db.get_all_profiles("alumni")),
+        "student_count": len(db.get_all_profiles("student")),
+        "jobs_count": len(all_jobs),
+        "events_count": len(all_events),
+    }
+
+    return templates.TemplateResponse("index.html", {
+        "request": request,
+        "current_user": None,
+        "current_user_profile": None,
+        "stats": stats,
+        "recent_jobs": all_jobs[:3],
+        "recent_events": all_events[:3],
+        "success_msg": request.query_params.get("success"),
+        "error_msg": request.query_params.get("error"),
+    })
 
 
 # ─── Registration ─────────────────────────────────────────────────────────────

@@ -567,6 +567,69 @@ tr:hover td {
   line-height: 1.5;
 }
 
+/* Home Page Hero & Highlights */
+.hero {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 60%, #2563eb 100%);
+  color: #ffffff;
+  border-radius: 12px;
+  padding: 3rem 2rem;
+  text-align: center;
+  margin-bottom: 1.75rem;
+  box-shadow: var(--shadow-lg);
+}
+
+.hero h1 {
+  font-size: 2.25rem;
+  font-weight: 800;
+  margin-bottom: 0.75rem;
+}
+
+.hero p {
+  font-size: 1.05rem;
+  color: #dbeafe;
+  max-width: 680px;
+  margin: 0 auto 1.75rem auto;
+}
+
+.hero-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.btn-hero-light {
+  background-color: #ffffff;
+  color: var(--primary);
+  font-weight: 700;
+  padding: 0.75rem 2rem;
+}
+
+.btn-hero-light:hover {
+  background-color: #eff6ff;
+}
+
+.btn-hero-outline {
+  background-color: transparent;
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  padding: 0.75rem 1.5rem;
+}
+
+.btn-hero-outline:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.highlight-item {
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.highlight-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 /* Footer */
 footer {
   text-align: center;
