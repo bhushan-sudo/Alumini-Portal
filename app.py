@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from typing import Optional
+import logging
 import os
 import shutil
 import tempfile
@@ -13,6 +14,7 @@ from auth import hash_password, verify_password, create_session_token, decode_se
 
 # ─── App Init ───────────────────────────────────────────────────────────────
 app = FastAPI(title="Alumni Tracking & Networking Portal")
+logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_WRITABLE = os.access(BASE_DIR, os.W_OK) and not os.environ.get("VERCEL")
@@ -42,7 +44,6 @@ ROLE_TITLES = {
     "student": "Fresher Student",
 }
 
-HOD_REGISTRATION_KEY = "hod2026"
 
 def get_session(session_token: Optional[str] = None):
     """Decodes the session token cookie and returns the user dict or None."""
@@ -81,6 +82,11 @@ def build_tpl_context(request: Request, user, extra: dict = None, current_user_p
 def redirect_with_msg(url: str, msg: str, kind: str = "success"):
     """Returns a redirect response with a flash-style query param."""
     return RedirectResponse(f"{url}?{kind}={msg}", status_code=303)
+
+
+def admin_accounts_redirect(msg: str, kind: str = "success"):
+    return RedirectResponse(f"/dashboard/admin?{kind}={msg}#tab-admins", status_code=303)
+
 
 def require_auth(request: Request, role: str = None):
     """
@@ -153,6 +159,10 @@ def register_page(request: Request, role: str):
         return RedirectResponse("/?error=Invalid+role", status_code=303)
     token = request.cookies.get("session_token")
     user = get_session(token)
+    if role == "admin":
+        if not user or user["role"] != "admin":
+            return RedirectResponse("/login?error=Admin+accounts+can+only+be+created+from+the+admin+dashboard.", status_code=303)
+        return RedirectResponse("/dashboard/admin#tab-admins", status_code=303)
     return templates.TemplateResponse("register.html", {
         "request": request,
         "role": role,
@@ -169,10 +179,11 @@ def register_submit(
     email: str = Form(...),
     password: str = Form(...),
     confirm_password: str = Form(...),
-    admin_key: str = Form(default=""),
 ):
     if role not in ROLE_TITLES:
         return RedirectResponse("/?error=Invalid+role", status_code=303)
+    if role == "admin":
+        return RedirectResponse("/login?error=Admin+accounts+can+only+be+created+from+the+admin+dashboard.", status_code=303)
 
     def render_error(msg: str):
         return templates.TemplateResponse("register.html", {
@@ -186,9 +197,6 @@ def register_submit(
         return render_error("Passwords do not match. Please try again.")
     if len(password) < 6:
         return render_error("Password must be at least 6 characters long.")
-    if role == "admin" and admin_key != HOD_REGISTRATION_KEY:
-        return render_error("Invalid HOD Authorization Key. Contact the institution administration.")
-
     existing = db.get_user_by_email(email)
     if existing:
         return render_error("An account with this email already exists. Please login instead.")
@@ -202,6 +210,37 @@ def register_submit(
         return render_error(f"Registration failed. Please try a different email. ({str(e)[:60]})")
 
     return redirect_with_msg("/login", "Registration+successful!+Please+log+in.")
+
+
+@app.post("/admin/users/create")
+def admin_create_user(
+    request: Request,
+    full_name: str = Form(...),
+    email: str = Form(...),
+    password: str = Form(...),
+    confirm_password: str = Form(...),
+):
+    user = get_session(request.cookies.get("session_token"))
+    if not user or user["role"] != "admin":
+        return RedirectResponse("/login?error=Access+denied.", status_code=303)
+
+    if password != confirm_password:
+        return admin_accounts_redirect("Passwords+do+not+match.", "error")
+    if len(password) < 6:
+        return admin_accounts_redirect("Password+must+be+at+least+6+characters.", "error")
+    if not full_name.strip() or not email.strip():
+        return admin_accounts_redirect("Name+and+email+are+required.", "error")
+    if db.get_user_by_email(email):
+        return admin_accounts_redirect("An+account+with+that+email+already+exists.", "error")
+
+    try:
+        admin_id = db.create_user(email, hash_password(password), "admin", full_name)
+        db.upsert_profile(admin_id, {})
+    except Exception:
+        logger.exception("Could not create admin account.")
+        return admin_accounts_redirect("Could+not+create+admin+account.+Please+check+the+details+and+try+again.", "error")
+
+    return admin_accounts_redirect("Admin+account+created+successfully.")
 
 
 # ─── Unified Login ────────────────────────────────────────────────────────────
@@ -357,7 +396,7 @@ async def admin_dashboard(request: Request):
 
     (
         alumni_list, student_list, events, jobs, notifications,
-        pending_requests, active_connections, sent_requests, profile,
+        pending_requests, active_connections, profile,
     ) = await asyncio.gather(
         run_in_threadpool(db.get_all_profiles, "alumni"),
         run_in_threadpool(db.get_all_profiles, "student"),
@@ -366,12 +405,10 @@ async def admin_dashboard(request: Request):
         run_in_threadpool(db.get_notifications_for_role, "admin"),
         run_in_threadpool(db.get_pending_requests, user["id"]),
         run_in_threadpool(db.get_accepted_connections, user["id"]),
-        run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
     )
 
     connected_peer_ids    = {c["peer_id"] for c in active_connections}
-    pending_sent_peer_ids = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
 
     ctx = build_tpl_context(request, user, {
         "alumni_list":          alumni_list,
@@ -382,7 +419,6 @@ async def admin_dashboard(request: Request):
         "pending_requests":     pending_requests,
         "active_connections":   active_connections,
         "connected_peer_ids":   connected_peer_ids,
-        "pending_sent_peer_ids": pending_sent_peer_ids,
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_admin.html", ctx)
 
@@ -503,6 +539,8 @@ def send_request(
     user = get_session(token)
     if not user:
         return RedirectResponse("/?error=Please+login+first.", status_code=303)
+    if user["role"] == "admin":
+        return redirect_with_msg("/dashboard/admin", "Admins+cannot+send+message+requests.", "error")
 
     receiver = db.get_user_by_id(receiver_id)
     if not receiver:

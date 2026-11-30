@@ -81,6 +81,53 @@
     </div>
   </footer>
 
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      document.querySelectorAll(".notification-list").forEach(list => {
+        const storageKey = `portal-read-notifications:${list.dataset.userId}`;
+        let readIds;
+        try {
+          readIds = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
+        } catch (error) {
+          console.error("Could not load read notification state.", error);
+          return;
+        }
+
+        const cards = Array.from(list.querySelectorAll("[data-notification-id]"));
+        const updateCount = () => {
+          const unreadCount = cards.filter(card => !card.hidden).length;
+          document.querySelectorAll("[data-notification-count]").forEach(counter => {
+            if (counter.dataset.notificationCount === list.dataset.userId) {
+              counter.textContent = unreadCount;
+            }
+          });
+        };
+
+        cards.forEach(card => {
+          card.hidden = readIds.has(card.dataset.notificationId);
+        });
+        updateCount();
+
+        list.addEventListener("click", event => {
+          const button = event.target.closest("[data-mark-notification-read]");
+          if (!button) return;
+          const card = button.closest("[data-notification-id]");
+          if (!card) return;
+
+          readIds.add(card.dataset.notificationId);
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(Array.from(readIds)));
+          } catch (error) {
+            console.error("Could not save read notification state.", error);
+            return;
+          }
+          card.hidden = true;
+          updateCount();
+        });
+      });
+    });
+  </script>
+
   {% block scripts %}{% endblock %}
 </body>
 </html>

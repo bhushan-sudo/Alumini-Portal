@@ -58,6 +58,7 @@
   <button class="tab-btn" onclick="showTab('tab-events', this)">📅 Events &amp; Generates</button>
   <button class="tab-btn" onclick="showTab('tab-jobs', this)">💼 Job Drives</button>
   <button class="tab-btn" onclick="showTab('tab-notices', this)">🔔 Send Notifications</button>
+  <button class="tab-btn" onclick="showTab('tab-admins', this)">🛡️ Admin Accounts</button>
   <button class="tab-btn" onclick="showTab('tab-requests', this)">
     💬 Requests &amp; Messages 
     {% if pending_requests %}
@@ -88,7 +89,7 @@
               <th>Company &amp; Role</th>
               <th>Department</th>
               <th>Skills</th>
-              <th>Message Request</th>
+              <th>Connection</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -120,14 +121,8 @@
                 <td>
                   {% if a.user_id in connected_peer_ids %}
                     <a href="/chat/{{ a.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
-                  {% elif a.user_id in pending_sent_peer_ids %}
-                    <span class="badge badge-pending">Request Sent</span>
                   {% else %}
-                    <form method="POST" action="/requests/send" style="display: inline-block;">
-                      <input type="hidden" name="receiver_id" value="{{ a.user_id }}">
-                      <input type="hidden" name="initial_message" value="Hello from HOD Admin office.">
-                      <button type="submit" class="btn btn-secondary btn-sm">Connect</button>
-                    </form>
+                    <span style="color: var(--text-muted);">No connection</span>
                   {% endif %}
                 </td>
                 <td>
@@ -166,7 +161,7 @@
               <th>Semester / Dept</th>
               <th>CGPA</th>
               <th>Skills</th>
-              <th>Message Request</th>
+              <th>Connection</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -198,14 +193,8 @@
                 <td>
                   {% if s.user_id in connected_peer_ids %}
                     <a href="/chat/{{ s.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
-                  {% elif s.user_id in pending_sent_peer_ids %}
-                    <span class="badge badge-pending">Request Sent</span>
                   {% else %}
-                    <form method="POST" action="/requests/send" style="display: inline-block;">
-                      <input type="hidden" name="receiver_id" value="{{ s.user_id }}">
-                      <input type="hidden" name="initial_message" value="Hello from HOD Admin office.">
-                      <button type="submit" class="btn btn-secondary btn-sm">Connect</button>
-                    </form>
+                    <span style="color: var(--text-muted);">No connection</span>
                   {% endif %}
                 </td>
                 <td>
@@ -455,7 +444,38 @@
   </div>
 </div>
 
-<!-- TAB 6: MESSAGE REQUESTS & DIRECT CHATS -->
+<!-- TAB 6: CREATE ADMIN ACCOUNTS -->
+<div id="tab-admins" class="tab-content" style="display: none;">
+  <div class="card" style="max-width: 640px;">
+    <div class="card-header">
+      <h2 class="card-title">Create an Admin Account</h2>
+    </div>
+    <p style="color: var(--text-muted); margin-bottom: 1rem;">
+      Admin accounts can only be created by an authenticated administrator.
+    </p>
+    <form method="POST" action="/admin/users/create">
+      <div class="form-group">
+        <label class="form-label" for="admin_full_name">Full Name</label>
+        <input type="text" id="admin_full_name" name="full_name" class="form-control" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="admin_email">Email Address</label>
+        <input type="email" id="admin_email" name="email" class="form-control" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="admin_password">Password</label>
+        <input type="password" id="admin_password" name="password" class="form-control" minlength="6" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="admin_confirm_password">Confirm Password</label>
+        <input type="password" id="admin_confirm_password" name="confirm_password" class="form-control" minlength="6" required>
+      </div>
+      <button type="submit" class="btn btn-primary">Create Admin Account</button>
+    </form>
+  </div>
+</div>
+
+<!-- TAB 7: MESSAGE REQUESTS & DIRECT CHATS -->
 <div id="tab-requests" class="tab-content" style="display: none;">
   <div class="grid grid-2">
     <!-- Incoming Pending Message Requests -->
@@ -511,7 +531,7 @@
 
       {% if not active_connections %}
         <p style="color: var(--text-muted); text-align: center; padding: 2rem;">
-          No active connections yet. Accept an incoming request or send a request from the Alumni/Student tabs.
+          No active connections yet. Accept an incoming request to enable direct chat.
         </p>
       {% else %}
         <div style="display: flex; flex-direction: column; gap: 0.8rem;">

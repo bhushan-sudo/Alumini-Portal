@@ -44,15 +44,7 @@
         <input type="password" id="confirm_password" name="confirm_password" class="form-control" placeholder="Re-type password" required minlength="6">
       </div>
 
-      {% if role == 'admin' %}
-        <div class="form-group">
-          <label class="form-label" for="admin_key">HOD Authorization Key</label>
-          <input type="password" id="admin_key" name="admin_key" class="form-control" placeholder="Enter HOD security key (default: hod2026)" required>
-          <div class="form-help">Protects HOD panel registration from unauthorized access. (Default key: <code>hod2026</code>)</div>
-        </div>
-      {% endif %}
-
-      <button type="submit" class="btn btn-primary btn-block" style="margin-top: 1rem; {% if role == 'admin' %}background-color: #6b21a8; border-color: #6b21a8;{% elif role == 'student' %}background-color: #059669; border-color: #059669;{% endif %}">
+      <button type="submit" class="btn btn-primary btn-block" style="margin-top: 1rem; {% if role == 'student' %}background-color: #059669; border-color: #059669;{% endif %}">
         Create {{ role_title }} Account
       </button>
     </form>
