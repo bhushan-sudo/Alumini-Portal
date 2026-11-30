@@ -1,7 +1,9 @@
+import asyncio
 from fastapi import FastAPI, Request, Form, Cookie, UploadFile, File, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from typing import Optional
 import os
 import shutil
@@ -54,9 +56,16 @@ def get_session(session_token: Optional[str] = None):
         return None
     return user
 
-def build_tpl_context(request: Request, user, extra: dict = None):
+_PROFILE_UNSET = object()
+
+def build_tpl_context(request: Request, user, extra: dict = None, current_user_profile=_PROFILE_UNSET):
     """Builds a base template context dict for all pages."""
-    profile = db.get_profile_by_user_id(user["id"]) if user else None
+    if not user:
+        profile = None
+    elif current_user_profile is _PROFILE_UNSET:
+        profile = db.get_profile_by_user_id(user["id"])
+    else:
+        profile = current_user_profile
     ctx = {
         "request": request,
         "current_user": user,
@@ -94,7 +103,7 @@ def require_auth(request: Request, role: str = None):
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     token = request.cookies.get("session_token")
-    user = get_session(token)
+    user = await run_in_threadpool(get_session, token)
     if user:
         # Redirect already logged-in users to their dashboard
         return RedirectResponse(f"/dashboard/{user['role']}", status_code=303)
@@ -111,11 +120,15 @@ async def index(request: Request):
             "error_msg": f"Database connection error: {DB_INIT_ERROR}",
         })
 
-    all_jobs = db.get_all_jobs()
-    all_events = db.get_all_events()
+    all_jobs, all_events, alumni_profiles, student_profiles = await asyncio.gather(
+        run_in_threadpool(db.get_all_jobs),
+        run_in_threadpool(db.get_all_events),
+        run_in_threadpool(db.get_all_profiles, "alumni"),
+        run_in_threadpool(db.get_all_profiles, "student"),
+    )
     stats = {
-        "alumni_count": len(db.get_all_profiles("alumni")),
-        "student_count": len(db.get_all_profiles("student")),
+        "alumni_count": len(alumni_profiles),
+        "student_count": len(student_profiles),
         "jobs_count": len(all_jobs),
         "events_count": len(all_events),
     }
@@ -135,7 +148,7 @@ async def index(request: Request):
 # ─── Registration ─────────────────────────────────────────────────────────────
 
 @app.get("/register/{role}", response_class=HTMLResponse)
-async def register_page(request: Request, role: str):
+def register_page(request: Request, role: str):
     if role not in ROLE_TITLES:
         return RedirectResponse("/?error=Invalid+role", status_code=303)
     token = request.cookies.get("session_token")
@@ -150,7 +163,7 @@ async def register_page(request: Request, role: str):
     })
 
 @app.post("/register/{role}", response_class=HTMLResponse)
-async def register_submit(
+def register_submit(
     request: Request, role: str,
     full_name: str = Form(...),
     email: str = Form(...),
@@ -194,7 +207,7 @@ async def register_submit(
 # ─── Unified Login ────────────────────────────────────────────────────────────
 
 @app.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
+def login_page(request: Request):
     token = request.cookies.get("session_token")
     user = get_session(token)
     if user:
@@ -208,7 +221,7 @@ async def login_page(request: Request):
     })
 
 @app.post("/login", response_class=HTMLResponse)
-async def login_submit(
+def login_submit(
     request: Request,
     email: str = Form(...),
     password: str = Form(...),
@@ -244,14 +257,14 @@ async def login_submit(
 
 # ─── Legacy role-specific login URLs → redirect to unified login ──────────────
 @app.get("/login/{role}", response_class=HTMLResponse)
-async def login_role_redirect(request: Request, role: str):
+def login_role_redirect(request: Request, role: str):
     return RedirectResponse("/login", status_code=301)
 
 
 # ─── Logout ───────────────────────────────────────────────────────────────────
 
 @app.get("/logout")
-async def logout():
+def logout():
     response = RedirectResponse("/?success=You+have+been+logged+out+successfully.", status_code=303)
     response.delete_cookie("session_token")
     return response
@@ -260,16 +273,19 @@ async def logout():
 # ─── Profile (View & Edit) ────────────────────────────────────────────────────
 
 @app.get("/profile", response_class=HTMLResponse)
-async def profile_page(request: Request):
+def profile_page(request: Request):
     token = request.cookies.get("session_token")
     user = get_session(token)
     if not user:
         return RedirectResponse("/?error=Please+login+to+access+your+profile.", status_code=303)
     profile = db.get_profile_by_user_id(user["id"])
-    return templates.TemplateResponse("profile.html", build_tpl_context(request, user, {"profile": profile}))
+    return templates.TemplateResponse(
+        "profile.html",
+        build_tpl_context(request, user, {"profile": profile}, current_user_profile=profile),
+    )
 
 @app.post("/profile/save")
-async def profile_save(
+def profile_save(
     request: Request,
     full_name: str = Form(default=""),
     phone: str = Form(default=""),
@@ -333,20 +349,26 @@ async def profile_save(
 @app.get("/dashboard/admin", response_class=HTMLResponse)
 async def admin_dashboard(request: Request):
     token = request.cookies.get("session_token")
-    user = get_session(token)
+    user = await run_in_threadpool(get_session, token)
     if not user:
         return RedirectResponse("/login/admin?error=Please+login+to+access+admin+panel.", status_code=303)
     if user["role"] != "admin":
         return RedirectResponse(f"/?error=Access+denied.+This+is+the+Admin+portal.", status_code=303)
 
-    alumni_list   = db.get_all_profiles("alumni")
-    student_list  = db.get_all_profiles("student")
-    events        = db.get_all_events(user["id"])
-    jobs          = db.get_all_jobs()
-    notifications = db.get_notifications_for_role("admin")
-    pending_requests  = db.get_pending_requests(user["id"])
-    active_connections = db.get_accepted_connections(user["id"])
-    sent_requests     = db.get_sent_requests(user["id"])
+    (
+        alumni_list, student_list, events, jobs, notifications,
+        pending_requests, active_connections, sent_requests, profile,
+    ) = await asyncio.gather(
+        run_in_threadpool(db.get_all_profiles, "alumni"),
+        run_in_threadpool(db.get_all_profiles, "student"),
+        run_in_threadpool(db.get_all_events, user["id"]),
+        run_in_threadpool(db.get_all_jobs),
+        run_in_threadpool(db.get_notifications_for_role, "admin"),
+        run_in_threadpool(db.get_pending_requests, user["id"]),
+        run_in_threadpool(db.get_accepted_connections, user["id"]),
+        run_in_threadpool(db.get_sent_requests, user["id"]),
+        run_in_threadpool(db.get_profile_by_user_id, user["id"]),
+    )
 
     connected_peer_ids    = {c["peer_id"] for c in active_connections}
     pending_sent_peer_ids = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
@@ -361,7 +383,7 @@ async def admin_dashboard(request: Request):
         "active_connections":   active_connections,
         "connected_peer_ids":   connected_peer_ids,
         "pending_sent_peer_ids": pending_sent_peer_ids,
-    })
+    }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_admin.html", ctx)
 
 
@@ -370,27 +392,34 @@ async def admin_dashboard(request: Request):
 @app.get("/dashboard/alumni", response_class=HTMLResponse)
 async def alumni_dashboard(request: Request):
     token = request.cookies.get("session_token")
-    user = get_session(token)
+    user = await run_in_threadpool(get_session, token)
     if not user:
         return RedirectResponse("/login/alumni?error=Please+login+to+access+the+alumni+panel.", status_code=303)
     if user["role"] != "alumni":
         return RedirectResponse(f"/?error=Access+denied.+This+is+the+Alumni+portal.", status_code=303)
 
-    profile       = db.get_profile_by_user_id(user["id"])
-    student_list  = db.get_all_profiles("student")
-    events        = db.get_all_events(user["id"])
-    notifications = db.get_notifications_for_role("alumni")
-    pending_requests   = db.get_pending_requests(user["id"])
-    active_connections = db.get_accepted_connections(user["id"])
-    sent_requests      = db.get_sent_requests(user["id"])
+    (
+        profile, student_list, events, notifications, pending_requests,
+        active_connections, sent_requests, all_jobs, admin_users,
+    ) = await asyncio.gather(
+        run_in_threadpool(db.get_profile_by_user_id, user["id"]),
+        run_in_threadpool(db.get_all_profiles, "student"),
+        run_in_threadpool(db.get_all_events, user["id"]),
+        run_in_threadpool(db.get_notifications_for_role, "alumni"),
+        run_in_threadpool(db.get_pending_requests, user["id"]),
+        run_in_threadpool(db.get_accepted_connections, user["id"]),
+        run_in_threadpool(db.get_sent_requests, user["id"]),
+        run_in_threadpool(db.get_all_jobs),
+        run_in_threadpool(db.get_all_profiles, "admin"),
+    )
 
-    # Only jobs posted by this alumni
-    all_jobs = db.get_all_jobs()
     my_posted_jobs = [j for j in all_jobs if j["posted_by"] == user["id"]]
 
     # Admin user for quick connect
-    admin_users = db.get_all_profiles("admin")
-    admin_user  = db.get_user_by_id(admin_users[0]["user_id"]) if admin_users else None
+    admin_user = (
+        await run_in_threadpool(db.get_user_by_id, admin_users[0]["user_id"])
+        if admin_users else None
+    )
 
     connected_peer_ids    = {c["peer_id"] for c in active_connections}
     pending_sent_peer_ids = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
@@ -406,7 +435,7 @@ async def alumni_dashboard(request: Request):
         "connected_peer_ids":   connected_peer_ids,
         "pending_sent_peer_ids": pending_sent_peer_ids,
         "admin_user":           admin_user,
-    })
+    }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_alumni.html", ctx)
 
 
@@ -415,23 +444,30 @@ async def alumni_dashboard(request: Request):
 @app.get("/dashboard/student", response_class=HTMLResponse)
 async def student_dashboard(request: Request):
     token = request.cookies.get("session_token")
-    user = get_session(token)
+    user = await run_in_threadpool(get_session, token)
     if not user:
         return RedirectResponse("/login/student?error=Please+login+to+access+the+student+panel.", status_code=303)
     if user["role"] != "student":
         return RedirectResponse(f"/?error=Access+denied.+This+is+the+Student+portal.", status_code=303)
 
-    profile       = db.get_profile_by_user_id(user["id"])
-    alumni_list   = db.get_all_profiles("alumni")
-    events        = db.get_all_events(user["id"])
-    notifications = db.get_notifications_for_role("student")
-    jobs          = db.get_all_jobs(student_id=user["id"])
-    pending_requests   = db.get_pending_requests(user["id"])
-    active_connections = db.get_accepted_connections(user["id"])
-    sent_requests      = db.get_sent_requests(user["id"])
-
-    admin_users = db.get_all_profiles("admin")
-    admin_user  = db.get_user_by_id(admin_users[0]["user_id"]) if admin_users else None
+    (
+        profile, alumni_list, events, notifications, jobs, pending_requests,
+        active_connections, sent_requests, admin_users,
+    ) = await asyncio.gather(
+        run_in_threadpool(db.get_profile_by_user_id, user["id"]),
+        run_in_threadpool(db.get_all_profiles, "alumni"),
+        run_in_threadpool(db.get_all_events, user["id"]),
+        run_in_threadpool(db.get_notifications_for_role, "student"),
+        run_in_threadpool(db.get_all_jobs, student_id=user["id"]),
+        run_in_threadpool(db.get_pending_requests, user["id"]),
+        run_in_threadpool(db.get_accepted_connections, user["id"]),
+        run_in_threadpool(db.get_sent_requests, user["id"]),
+        run_in_threadpool(db.get_all_profiles, "admin"),
+    )
+    admin_user = (
+        await run_in_threadpool(db.get_user_by_id, admin_users[0]["user_id"])
+        if admin_users else None
+    )
 
     connected_peer_ids    = {c["peer_id"] for c in active_connections}
     pending_sent_peer_ids = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
@@ -451,14 +487,14 @@ async def student_dashboard(request: Request):
         "connected_peer_ids":   connected_peer_ids,
         "pending_sent_peer_ids": pending_sent_peer_ids,
         "admin_user":           admin_user,
-    })
+    }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_student.html", ctx)
 
 
 # ─── Message Requests ─────────────────────────────────────────────────────────
 
 @app.post("/requests/send")
-async def send_request(
+def send_request(
     request: Request,
     receiver_id: int = Form(...),
     initial_message: str = Form(default=""),
@@ -493,7 +529,7 @@ async def send_request(
 
 
 @app.post("/requests/respond")
-async def respond_request(
+def respond_request(
     request: Request,
     request_id: int = Form(...),
     status: str = Form(...),
@@ -517,7 +553,7 @@ async def respond_request(
 # ─── Chat (Direct Messaging) ──────────────────────────────────────────────────
 
 @app.get("/chat/{peer_id}", response_class=HTMLResponse)
-async def chat_page(request: Request, peer_id: int):
+def chat_page(request: Request, peer_id: int):
     token = request.cookies.get("session_token")
     user = get_session(token)
     if not user:
@@ -543,7 +579,7 @@ async def chat_page(request: Request, peer_id: int):
 
 
 @app.post("/messages/send")
-async def send_message(
+def send_message(
     request: Request,
     receiver_id: int = Form(...),
     content: str = Form(...),
@@ -566,7 +602,7 @@ async def send_message(
 # ─── Events ───────────────────────────────────────────────────────────────────
 
 @app.post("/events/create")
-async def create_event(
+def create_event(
     request: Request,
     title: str = Form(...),
     description: str = Form(...),
@@ -585,7 +621,7 @@ async def create_event(
 
 
 @app.post("/events/join")
-async def join_event(
+def join_event(
     request: Request,
     event_id: int = Form(...),
 ):
@@ -603,7 +639,7 @@ async def join_event(
 # ─── Jobs ─────────────────────────────────────────────────────────────────────
 
 @app.post("/jobs/create")
-async def create_job(
+def create_job(
     request: Request,
     title: str = Form(...),
     company: str = Form(...),
@@ -624,7 +660,7 @@ async def create_job(
 
 
 @app.post("/jobs/apply")
-async def apply_job(
+def apply_job(
     request: Request,
     job_id: int = Form(...),
     note: str = Form(default=""),
@@ -641,7 +677,7 @@ async def apply_job(
 
 
 @app.get("/jobs/{job_id}/applicants", response_class=HTMLResponse)
-async def job_applicants(request: Request, job_id: int):
+def job_applicants(request: Request, job_id: int):
     token = request.cookies.get("session_token")
     user = get_session(token)
     if not user or user["role"] not in ("admin", "alumni"):
@@ -664,7 +700,7 @@ async def job_applicants(request: Request, job_id: int):
 # ─── Notifications ────────────────────────────────────────────────────────────
 
 @app.post("/notifications/create")
-async def create_notification(
+def create_notification(
     request: Request,
     target_role: str = Form(...),
     title: str = Form(...),
@@ -685,7 +721,7 @@ async def create_notification(
 # ─── Admin: Delete User ───────────────────────────────────────────────────────
 
 @app.post("/admin/users/delete/{user_id}")
-async def admin_delete_user(request: Request, user_id: int):
+def admin_delete_user(request: Request, user_id: int):
     token = request.cookies.get("session_token")
     user = get_session(token)
     if not user or user["role"] != "admin":
