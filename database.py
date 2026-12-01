@@ -738,6 +738,67 @@ def get_conversation_history(user_a: int, user_b: int) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def get_connection_message_summaries(user_id: int) -> Dict[int, Dict[str, Any]]:
+    """Returns per-peer message counts and latest message metadata for a user."""
+    if USE_SUPABASE_API:
+        msgs = _sb().table("messages").select("id,sender_id,receiver_id,content,created_at").or_(
+            f"sender_id.eq.{user_id},receiver_id.eq.{user_id}"
+        ).order("id", desc=True).execute().data or []
+    else:
+        conn = get_db_connection()
+        rows = conn.execute('''
+            SELECT id, sender_id, receiver_id, content, created_at
+            FROM messages
+            WHERE sender_id = ? OR receiver_id = ?
+            ORDER BY id DESC
+        ''', (user_id, user_id)).fetchall()
+        conn.close()
+        msgs = [dict(r) for r in rows]
+
+    summaries: Dict[int, Dict[str, Any]] = {}
+    for m in msgs:
+        peer_id = m["receiver_id"] if m["sender_id"] == user_id else m["sender_id"]
+        if peer_id not in summaries:
+            summaries[peer_id] = {
+                "message_count": 1,
+                "last_message": m["content"],
+                "last_message_at": m["created_at"],
+                "last_sender_id": m["sender_id"],
+            }
+        else:
+            summaries[peer_id]["message_count"] += 1
+    return summaries
+
+
+def get_user_activity_summary(user_id: int, role: str) -> Dict[str, Any]:
+    """Returns lightweight counts and latest IDs for live activity polling."""
+    pending_count = len(get_pending_requests(user_id))
+    connections_count = len(get_accepted_connections(user_id))
+    notifs = get_notifications_for_role(role)
+    if USE_SUPABASE_API:
+        latest_msg = _sb().table("messages").select("id").or_(
+            f"sender_id.eq.{user_id},receiver_id.eq.{user_id}"
+        ).order("id", desc=True).limit(1).execute().data or []
+        latest_msg_id = latest_msg[0]["id"] if latest_msg else 0
+    else:
+        conn = get_db_connection()
+        row = conn.execute(
+            "SELECT id FROM messages WHERE sender_id = ? OR receiver_id = ? ORDER BY id DESC LIMIT 1",
+            (user_id, user_id),
+        ).fetchone()
+        conn.close()
+        latest_msg_id = row["id"] if row else 0
+
+    return {
+        "pending_requests_count": pending_count,
+        "active_connections_count": connections_count,
+        "notifications_count": len(notifs),
+        "latest_notification_id": notifs[0]["id"] if notifs else 0,
+        "notification_ids": [n["id"] for n in notifs],
+        "latest_message_id": latest_msg_id,
+    }
+
+
 # ----------------- Jobs & Applications -----------------
 
 def create_job(posted_by: int, title: str, company: str, location: str, job_type: str, salary_range: str, description: str, requirements: str, apply_link: str) -> int:

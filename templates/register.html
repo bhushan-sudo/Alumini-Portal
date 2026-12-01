@@ -22,26 +22,30 @@
         <span>🚫 {{ error }}</span>
       </div>
     {% endif %}
+    <div id="registerValidationError" class="alert alert-danger" style="display: none; font-size: 0.88rem; margin-bottom: 1rem;"></div>
 
-    <form method="POST" action="/register/{{ role }}">
+    <form method="POST" action="/register/{{ role }}" id="registerForm" novalidate>
       <div class="form-group">
         <label class="form-label" for="full_name">Full Name</label>
-        <input type="text" id="full_name" name="full_name" class="form-control" placeholder="e.g. Alex Johnson" required autofocus>
+        <input type="text" id="full_name" name="full_name" class="form-control" value="{{ prefill_name or '' }}" placeholder="e.g. Alex Johnson" minlength="2" maxlength="80" pattern="[A-Za-z][A-Za-z\s.'-]{1,79}" required autofocus>
+        <div class="form-help">2–80 characters, letters only (spaces, dots, hyphens allowed).</div>
       </div>
 
       <div class="form-group">
         <label class="form-label" for="email">Institutional / Personal Email</label>
-        <input type="email" id="email" name="email" class="form-control" placeholder="alex@portal.edu" required>
+        <input type="email" id="email" name="email" class="form-control" value="{{ prefill_email or '' }}" placeholder="alex@portal.edu" maxlength="150" required>
       </div>
 
       <div class="form-group">
         <label class="form-label" for="password">Password</label>
-        <input type="password" id="password" name="password" class="form-control" placeholder="Minimum 6 characters" required minlength="6">
+        <input type="password" id="password" name="password" class="form-control" placeholder="8+ chars with upper, lower & number" required minlength="8" maxlength="64">
+        <div id="registerPasswordHint" class="form-help"></div>
       </div>
 
       <div class="form-group">
         <label class="form-label" for="confirm_password">Confirm Password</label>
-        <input type="password" id="confirm_password" name="confirm_password" class="form-control" placeholder="Re-type password" required minlength="6">
+        <input type="password" id="confirm_password" name="confirm_password" class="form-control" placeholder="Re-type password" required minlength="8" maxlength="64">
+        <div id="registerConfirmHint" class="form-help"></div>
       </div>
 
       <button type="submit" class="btn btn-primary btn-block" style="margin-top: 1rem; {% if role == 'student' %}background-color: #059669; border-color: #059669;{% endif %}">
@@ -59,4 +63,21 @@
     <a href="/" style="font-size: 0.85rem; color: var(--text-muted);">← Return to Portal Hub</a>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    window.attachRegistrationValidation({
+      formId: "registerForm",
+      nameId: "full_name",
+      emailId: "email",
+      passwordId: "password",
+      confirmId: "confirm_password",
+      passwordHintId: "registerPasswordHint",
+      confirmHintId: "registerConfirmHint",
+      errorBoxId: "registerValidationError"
+    });
+  });
+</script>
 {% endblock %}

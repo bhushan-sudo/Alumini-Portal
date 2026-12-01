@@ -30,13 +30,22 @@
             <a href="/dashboard/student" class="nav-item">Student Dashboard</a>
           {% endif %}
 
+          <a href="/dashboard/{{ current_user.role }}#tab-notices" class="nav-item" id="navNoticesLink">
+            🔔 Notifications
+            <span class="badge badge-pending" data-notification-count="{{ current_user.id }}" style="margin-left: 0.2rem; {% if not (nav_notifications_count is defined and nav_notifications_count > 0) %}display: none;{% endif %}">{{ nav_notifications_count if nav_notifications_count is defined else 0 }}</span>
+          </a>
+          <a href="/dashboard/{{ current_user.role }}#{{ 'tab-requests' if current_user.role == 'admin' else 'tab-network' }}" class="nav-item" id="navMessagesLink">
+            💬 Messages
+            <span class="badge badge-pending" data-pending-count style="margin-left: 0.2rem; {% if not (nav_pending_count is defined and nav_pending_count > 0) %}display: none;{% endif %}">{{ nav_pending_count if nav_pending_count is defined else 0 }}</span>
+          </a>
+
           <a href="/profile" class="nav-item">My Profile</a>
           
           <div class="nav-user">
             {% if current_user_profile and current_user_profile.avatar_url %}
               <img src="{{ current_user_profile.avatar_url }}" alt="Avatar" class="user-avatar-sm">
             {% else %}
-              <span class="user-avatar-sm">{{ current_user.full_name[0] | upper }}</span>
+              <span class="user-avatar-sm">{{ (current_user.full_name[:1] | upper) if current_user.full_name else '?' }}</span>
             {% endif %}
             <span style="font-size: 0.9rem; font-weight: 600;">{{ current_user.full_name }}</span>
             <a href="/logout" class="btn btn-secondary btn-sm" style="margin-left: 0.5rem;">Logout</a>
@@ -66,6 +75,10 @@
         <span>ℹ️ {{ info_msg }}</span>
       </div>
     {% endif %}
+    <div id="liveActivityBanner" class="alert alert-info" style="display: none; justify-content: space-between; align-items: center;">
+      <span id="liveActivityText"></span>
+      <a href="" id="liveActivityAction" class="btn btn-primary btn-sm">View Update</a>
+    </div>
   </div>
 
   <!-- Main Page Content -->
@@ -82,29 +95,125 @@
   </footer>
 
   <script>
-    document.addEventListener("DOMContentLoaded", () => {
-      const lists = Array.from(document.querySelectorAll(".notification-list"));
-      if (!lists.length) return;
+    window.attachRegistrationValidation = function(config) {
+      const form = document.getElementById(config.formId);
+      if (!form) return;
+      const nameInput = document.getElementById(config.nameId);
+      const emailInput = document.getElementById(config.emailId);
+      const pwdInput = document.getElementById(config.passwordId);
+      const confirmInput = document.getElementById(config.confirmId);
+      const pwdHint = document.getElementById(config.passwordHintId);
+      const confirmHint = document.getElementById(config.confirmHintId);
+      const errorBox = document.getElementById(config.errorBoxId);
 
-      const userId = lists[0].dataset.userId;
-      const storageKey = `portal-read-notifications:${userId}`;
-      let readIds;
-      try {
-        readIds = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
-      } catch (error) {
-        console.error("Could not load read notification state.", error);
-        readIds = new Set();
+      const nameRegex = /^[A-Za-z][A-Za-z\s.'-]{1,79}$/;
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+      function getValidationError() {
+        const nameVal = (nameInput.value || "").trim();
+        const emailVal = (emailInput.value || "").trim();
+        const pwdVal = pwdInput.value || "";
+        const confirmVal = confirmInput.value || "";
+
+        if (nameVal.length < 2 || nameVal.length > 80 || !nameRegex.test(nameVal)) {
+          return { field: nameInput, msg: "Full name must be 2–80 characters, starting with a letter (letters, spaces, ., ', - only)." };
+        }
+        if (!emailVal || emailVal.length > 150 || !emailRegex.test(emailVal)) {
+          return { field: emailInput, msg: "Please enter a valid email address (e.g. name@college.edu)." };
+        }
+        if (/\s/.test(pwdVal)) {
+          return { field: pwdInput, msg: "Password must not contain spaces." };
+        }
+        if (pwdVal.length < 8 || pwdVal.length > 64 || !/[A-Z]/.test(pwdVal) || !/[a-z]/.test(pwdVal) || !/\d/.test(pwdVal)) {
+          return { field: pwdInput, msg: "Password must be 8–64 characters and include uppercase, lowercase, and a number." };
+        }
+        if (pwdVal !== confirmVal) {
+          return { field: confirmInput, msg: "Passwords do not match." };
+        }
+        return null;
+      }
+
+      function updateLiveHints() {
+        const pwd = pwdInput.value || "";
+        if (pwdHint) {
+          const rules = [
+            { ok: pwd.length >= 8 && pwd.length <= 64, label: "8+ chars" },
+            { ok: /[A-Z]/.test(pwd), label: "uppercase" },
+            { ok: /[a-z]/.test(pwd), label: "lowercase" },
+            { ok: /\d/.test(pwd), label: "number" },
+            { ok: !/\s/.test(pwd), label: "no spaces" }
+          ];
+          pwdHint.innerHTML = rules.map(r =>
+            `<span style="color:${r.ok ? '#15803d' : '#64748b'};font-weight:${r.ok ? '600' : '400'};margin-right:0.5rem;">${r.ok ? '✓' : '•'} ${r.label}</span>`
+          ).join("");
+        }
+        if (confirmHint) {
+          const c = confirmInput.value || "";
+          if (!c) {
+            confirmHint.textContent = "";
+          } else if (c === pwd) {
+            confirmHint.style.color = "#15803d";
+            confirmHint.textContent = "✓ Passwords match";
+          } else {
+            confirmHint.style.color = "#dc2626";
+            confirmHint.textContent = "✗ Passwords do not match";
+          }
+        }
+      }
+
+      [pwdInput, confirmInput].forEach(el => el && el.addEventListener("input", updateLiveHints));
+      updateLiveHints();
+
+      form.addEventListener("submit", event => {
+        const err = getValidationError();
+        if (err) {
+          event.preventDefault();
+          if (errorBox) {
+            errorBox.textContent = "🚫 " + err.msg;
+            errorBox.style.display = "flex";
+          }
+          err.field.focus();
+        } else if (errorBox) {
+          errorBox.style.display = "none";
+        }
+      });
+    };
+
+    document.addEventListener("DOMContentLoaded", () => {
+      const currentUserId = {{ current_user.id if current_user else 'null' }};
+      const currentUserRole = {{ (current_user.role | tojson) if current_user else 'null' }};
+      const lists = Array.from(document.querySelectorAll(".notification-list"));
+      const storageKey = currentUserId ? `portal-read-notifications:${currentUserId}` : null;
+
+      let readIds = new Set();
+      if (storageKey) {
+        try {
+          readIds = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]").map(String));
+        } catch (error) {
+          console.error("Could not load read notification state.", error);
+        }
       }
       let showRead = false;
 
+      const updateNotificationCounters = (unreadTotal) => {
+        if (!currentUserId) return;
+        document.querySelectorAll(`[data-notification-count="${currentUserId}"]`).forEach(counter => {
+          counter.textContent = unreadTotal;
+          if (counter.closest(".nav-item")) {
+            counter.style.display = unreadTotal > 0 ? "inline-block" : "none";
+          }
+        });
+      };
+
       const syncNotifications = () => {
+        if (!lists.length) return;
         const unreadIds = new Set();
         lists.forEach(list => {
           const cards = Array.from(list.querySelectorAll("[data-notification-id]"));
           let visibleCount = 0;
           cards.forEach(card => {
-            const isRead = readIds.has(card.dataset.notificationId);
-            if (!isRead) unreadIds.add(card.dataset.notificationId);
+            const isRead = readIds.has(String(card.dataset.notificationId));
+            if (!isRead) unreadIds.add(String(card.dataset.notificationId));
             const shouldHide = isRead && !showRead;
             card.hidden = shouldHide;
             card.style.opacity = isRead ? "0.7" : "1";
@@ -118,40 +227,105 @@
           }
         });
 
-        document.querySelectorAll("[data-notification-count]").forEach(counter => {
-          if (counter.dataset.notificationCount === userId) {
-            counter.textContent = unreadIds.size;
-          }
-        });
+        updateNotificationCounters(unreadIds.size);
 
         document.querySelectorAll("[data-toggle-read-notifications]").forEach(btn => {
           btn.textContent = showRead ? "Hide Read" : "Show Read";
         });
       };
 
-      syncNotifications();
-
-      document.addEventListener("click", event => {
-        const toggleBtn = event.target.closest("[data-toggle-read-notifications]");
-        if (toggleBtn) {
-          showRead = !showRead;
-          syncNotifications();
-          return;
-        }
-
-        const button = event.target.closest("[data-mark-notification-read]");
-        if (!button) return;
-        const card = button.closest("[data-notification-id]");
-        if (!card) return;
-
-        readIds.add(card.dataset.notificationId);
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(Array.from(readIds)));
-        } catch (error) {
-          console.error("Could not save read notification state.", error);
-        }
+      if (lists.length) {
         syncNotifications();
-      });
+        document.addEventListener("click", event => {
+          const toggleBtn = event.target.closest("[data-toggle-read-notifications]");
+          if (toggleBtn) {
+            showRead = !showRead;
+            syncNotifications();
+            return;
+          }
+
+          const button = event.target.closest("[data-mark-notification-read]");
+          if (!button) return;
+          const card = button.closest("[data-notification-id]");
+          if (!card) return;
+
+          readIds.add(String(card.dataset.notificationId));
+          if (storageKey) {
+            try {
+              localStorage.setItem(storageKey, JSON.stringify(Array.from(readIds)));
+            } catch (error) {
+              console.error("Could not save read notification state.", error);
+            }
+          }
+          syncNotifications();
+        });
+      }
+
+      // Live activity polling for notifications, requests, and messages
+      if (currentUserId && currentUserRole) {
+        let baseline = null;
+        const banner = document.getElementById("liveActivityBanner");
+        const bannerText = document.getElementById("liveActivityText");
+        const bannerAction = document.getElementById("liveActivityAction");
+        const networkTab = currentUserRole === "admin" ? "tab-requests" : "tab-network";
+
+        const pollActivity = async () => {
+          if (document.hidden) return;
+          try {
+            const res = await fetch("/api/activity");
+            if (!res.ok) return;
+            const data = await res.json();
+
+            const unreadCount = Array.isArray(data.notification_ids)
+              ? data.notification_ids.filter(id => !readIds.has(String(id))).length
+              : data.notifications_count;
+
+            if (!lists.length) {
+              updateNotificationCounters(unreadCount);
+            }
+            document.querySelectorAll("[data-pending-count]").forEach(badge => {
+              badge.textContent = data.pending_requests_count;
+              badge.style.display = data.pending_requests_count > 0 ? "inline-block" : "none";
+            });
+
+            if (baseline === null) {
+              baseline = data;
+              return;
+            }
+
+            if (data.latest_notification_id > baseline.latest_notification_id) {
+              baseline = data;
+              if (banner && bannerText && bannerAction) {
+                bannerText.textContent = "🔔 New department notification received!";
+                bannerAction.href = `/dashboard/${currentUserRole}#tab-notices`;
+                bannerAction.onclick = () => window.location.reload();
+                banner.style.display = "flex";
+              }
+            } else if (data.pending_requests_count > baseline.pending_requests_count) {
+              baseline = data;
+              if (banner && bannerText && bannerAction) {
+                bannerText.textContent = "📩 New message request received!";
+                bannerAction.href = `/dashboard/${currentUserRole}#${networkTab}`;
+                bannerAction.onclick = () => window.location.reload();
+                banner.style.display = "flex";
+              }
+            } else if (data.latest_message_id > baseline.latest_message_id && !window.location.pathname.startsWith("/chat/")) {
+              baseline = data;
+              if (banner && bannerText && bannerAction) {
+                bannerText.textContent = "💬 New chat message received!";
+                bannerAction.href = `/dashboard/${currentUserRole}#${networkTab}`;
+                bannerAction.onclick = () => window.location.reload();
+                banner.style.display = "flex";
+              }
+            }
+          } catch (_) {
+            // Ignore transient network errors during background polling
+          }
+        };
+
+        pollActivity();
+        setInterval(pollActivity, 10000);
+      }
     });
   </script>
 

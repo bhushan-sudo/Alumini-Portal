@@ -20,6 +20,12 @@
 </div>
 
 <!-- Stat Counters -->
+{% if pending_requests %}
+  <div class="alert alert-info" style="margin-bottom: 1.25rem; justify-content: space-between; align-items: center;">
+    <span>📩 You have <strong>{{ pending_requests | length }}</strong> incoming message request(s) awaiting response.</span>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openDashboardTab('tab-requests')">Review Requests &rarr;</button>
+  </div>
+{% endif %}
 <div class="grid grid-4" style="margin-bottom: 1.5rem;">
   <div class="stat-box">
     <div>
@@ -101,7 +107,7 @@
                     {% if a.avatar_url %}
                       <img src="{{ a.avatar_url }}" alt="avatar" class="user-avatar-sm">
                     {% else %}
-                      <span class="user-avatar-sm">{{ a.full_name[0] | upper }}</span>
+                      <span class="user-avatar-sm">{{ (a.full_name[:1] | upper) if a.full_name else '?' }}</span>
                     {% endif %}
                     <div>
                       <strong>{{ a.full_name }}</strong><br>
@@ -121,8 +127,20 @@
                 <td>
                   {% if a.user_id in connected_peer_ids %}
                     <a href="/chat/{{ a.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
+                  {% elif a.user_id in pending_received_peer_ids %}
+                    <form method="POST" action="/requests/respond" style="display: inline-block;">
+                      <input type="hidden" name="request_id" value="{{ pending_received_peer_ids[a.user_id] }}">
+                      <input type="hidden" name="status" value="accepted">
+                      <button type="submit" class="btn btn-success btn-sm">Accept</button>
+                    </form>
+                  {% elif a.user_id in pending_sent_peer_ids %}
+                    <span class="badge badge-pending">Request Sent</span>
                   {% else %}
-                    <span style="color: var(--text-muted);">No connection</span>
+                    <form method="POST" action="/requests/send" style="display: inline-block;">
+                      <input type="hidden" name="receiver_id" value="{{ a.user_id }}">
+                      <input type="hidden" name="initial_message" value="Hello from HOD Admin office.">
+                      <button type="submit" class="btn btn-secondary btn-sm">Connect</button>
+                    </form>
                   {% endif %}
                 </td>
                 <td>
@@ -173,7 +191,7 @@
                     {% if s.avatar_url %}
                       <img src="{{ s.avatar_url }}" alt="avatar" class="user-avatar-sm">
                     {% else %}
-                      <span class="user-avatar-sm">{{ s.full_name[0] | upper }}</span>
+                      <span class="user-avatar-sm">{{ (s.full_name[:1] | upper) if s.full_name else '?' }}</span>
                     {% endif %}
                     <div>
                       <strong>{{ s.full_name }}</strong><br>
@@ -193,8 +211,20 @@
                 <td>
                   {% if s.user_id in connected_peer_ids %}
                     <a href="/chat/{{ s.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
+                  {% elif s.user_id in pending_received_peer_ids %}
+                    <form method="POST" action="/requests/respond" style="display: inline-block;">
+                      <input type="hidden" name="request_id" value="{{ pending_received_peer_ids[s.user_id] }}">
+                      <input type="hidden" name="status" value="accepted">
+                      <button type="submit" class="btn btn-success btn-sm">Accept</button>
+                    </form>
+                  {% elif s.user_id in pending_sent_peer_ids %}
+                    <span class="badge badge-pending">Request Sent</span>
                   {% else %}
-                    <span style="color: var(--text-muted);">No connection</span>
+                    <form method="POST" action="/requests/send" style="display: inline-block;">
+                      <input type="hidden" name="receiver_id" value="{{ s.user_id }}">
+                      <input type="hidden" name="initial_message" value="Hello from HOD Admin office.">
+                      <button type="submit" class="btn btn-secondary btn-sm">Connect</button>
+                    </form>
                   {% endif %}
                 </td>
                 <td>
@@ -453,22 +483,26 @@
     <p style="color: var(--text-muted); margin-bottom: 1rem;">
       Admin accounts can only be created by an authenticated administrator.
     </p>
-    <form method="POST" action="/admin/users/create">
+    <div id="adminValidationError" class="alert alert-danger" style="display: none; font-size: 0.88rem; margin-bottom: 1rem;"></div>
+    <form method="POST" action="/admin/users/create" id="adminRegisterForm" novalidate>
       <div class="form-group">
         <label class="form-label" for="admin_full_name">Full Name</label>
-        <input type="text" id="admin_full_name" name="full_name" class="form-control" required>
+        <input type="text" id="admin_full_name" name="full_name" class="form-control" placeholder="e.g. Dr. Ramesh Sharma" minlength="2" maxlength="80" pattern="[A-Za-z][A-Za-z\s.'-]{1,79}" required>
+        <div class="form-help">2–80 characters, letters only (spaces, dots, hyphens allowed).</div>
       </div>
       <div class="form-group">
         <label class="form-label" for="admin_email">Email Address</label>
-        <input type="email" id="admin_email" name="email" class="form-control" required>
+        <input type="email" id="admin_email" name="email" class="form-control" placeholder="hod@portal.edu" maxlength="150" required>
       </div>
       <div class="form-group">
         <label class="form-label" for="admin_password">Password</label>
-        <input type="password" id="admin_password" name="password" class="form-control" minlength="6" required>
+        <input type="password" id="admin_password" name="password" class="form-control" placeholder="8+ chars with upper, lower & number" minlength="8" maxlength="64" required>
+        <div id="adminPasswordHint" class="form-help"></div>
       </div>
       <div class="form-group">
         <label class="form-label" for="admin_confirm_password">Confirm Password</label>
-        <input type="password" id="admin_confirm_password" name="confirm_password" class="form-control" minlength="6" required>
+        <input type="password" id="admin_confirm_password" name="confirm_password" class="form-control" placeholder="Re-type password" minlength="8" maxlength="64" required>
+        <div id="adminConfirmHint" class="form-help"></div>
       </div>
       <button type="submit" class="btn btn-primary">Create Admin Account</button>
     </form>
@@ -549,13 +583,55 @@
                   <div style="font-size: 0.78rem; color: var(--text-muted);">
                     {{ conn.company or conn.department or conn.email }}
                   </div>
+                  <div style="font-size: 0.78rem; color: #334155; margin-top: 0.2rem;">
+                    {% if conn.last_message %}
+                      {% if conn.last_sender_id == conn.peer_id %}
+                        <span class="badge badge-accepted" style="font-size: 0.68rem;">Reply</span>
+                      {% else %}
+                        <span>You:</span>
+                      {% endif %}
+                      {{ conn.last_message[:55] }}{% if conn.last_message | length > 55 %}...{% endif %}
+                    {% else %}
+                      <span style="color: var(--text-muted);">No messages yet — open chat to say hello</span>
+                    {% endif %}
+                  </div>
                 </div>
               </div>
-              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat</a>
+              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
             </div>
           {% endfor %}
         </div>
       {% endif %}
+
+      <!-- Sent Requests by Admin -->
+      <div style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
+        <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">
+          📤 Sent Requests ({{ sent_requests | length }})
+        </h3>
+        {% if not sent_requests %}
+          <p style="color: var(--text-muted); font-size: 0.88rem;">No outgoing requests sent yet. Use the Connect button in Alumni or Student profiles.</p>
+        {% else %}
+          <div style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 220px; overflow-y: auto;">
+            {% for sr in sent_requests %}
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: #f8fafc;">
+                <div>
+                  <strong>{{ sr.receiver_name }}</strong>
+                  <span class="badge badge-{{ sr.receiver_role }}" style="margin-left: 0.25rem;">{{ sr.receiver_role }}</span>
+                  {% if sr.initial_message %}
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">"{{ sr.initial_message }}"</div>
+                  {% endif %}
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                  <span class="badge badge-{{ sr.status }}">{{ sr.status | title }}</span>
+                  {% if sr.status == 'accepted' %}
+                    <a href="/chat/{{ sr.receiver_id }}" class="btn btn-primary btn-sm">Chat</a>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
     </div>
   </div>
 </div>
@@ -568,10 +644,18 @@
     document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     document.getElementById(tabId).style.display = 'block';
-    btn.classList.add('active');
+    if (btn) btn.classList.add('active');
   }
 
-  // Handle URL hash tab switching if provided (e.g., #tab-jobs)
+  function openDashboardTab(tabId) {
+    const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+    if (targetBtn) {
+      showTab(tabId, targetBtn);
+      targetBtn.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  // Handle URL hash tab switching and attach Admin account registration validation
   window.addEventListener('DOMContentLoaded', () => {
     const hash = window.location.hash;
     if (hash && document.querySelector(hash)) {
@@ -580,6 +664,19 @@
       if (targetBtn) {
         showTab(tabName, targetBtn);
       }
+    }
+
+    if (window.attachRegistrationValidation) {
+      window.attachRegistrationValidation({
+        formId: "adminRegisterForm",
+        nameId: "admin_full_name",
+        emailId: "admin_email",
+        passwordId: "admin_password",
+        confirmId: "admin_confirm_password",
+        passwordHintId: "adminPasswordHint",
+        confirmHintId: "adminConfirmHint",
+        errorBoxId: "adminValidationError"
+      });
     }
   });
 </script>

@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 from typing import Optional
 import logging
 import os
+import re
 import shutil
 import tempfile
 import database as db
@@ -43,6 +44,46 @@ ROLE_TITLES = {
     "alumni":  "Placed Student [Alumni]",
     "student": "Fresher Student",
 }
+
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+NAME_RE  = re.compile(r"^[A-Za-z][A-Za-z\s.'-]{1,79}$")
+
+
+def validate_registration_input(full_name: str, email: str, password: str, confirm_password: str) -> Optional[str]:
+    """Validates registration inputs consistently across Student, Alumni, and Admin panels."""
+    clean_name = full_name.strip()
+    clean_email = email.strip()
+
+    if len(clean_name) < 2 or len(clean_name) > 80:
+        return "Full name must be between 2 and 80 characters."
+    if not NAME_RE.match(clean_name):
+        return "Full name must start with a letter and contain only letters, spaces, dots, hyphens, or apostrophes."
+    if not clean_email or len(clean_email) > 150 or not EMAIL_RE.match(clean_email):
+        return "Please enter a valid email address (e.g. name@college.edu)."
+    if any(ch.isspace() for ch in password):
+        return "Password must not contain spaces."
+    if len(password) < 8 or len(password) > 64:
+        return "Password must be between 8 and 64 characters long."
+    if not re.search(r"[A-Z]", password) or not re.search(r"[a-z]", password) or not re.search(r"\d", password):
+        return "Password must include at least one uppercase letter, one lowercase letter, and one number."
+    if password != confirm_password:
+        return "Passwords do not match. Please try again."
+    return None
+
+
+def enrich_connections_with_messages(connections: list, summaries: dict) -> list:
+    """Attaches latest message snippet and message count to each accepted connection."""
+    enriched = []
+    for conn in connections:
+        s = summaries.get(conn["peer_id"], {})
+        enriched.append({
+            **conn,
+            "message_count": s.get("message_count", 0),
+            "last_message": s.get("last_message", ""),
+            "last_message_at": s.get("last_message_at", ""),
+            "last_sender_id": s.get("last_sender_id"),
+        })
+    return enriched
 
 
 def get_session(session_token: Optional[str] = None):
@@ -182,6 +223,8 @@ def register_page(request: Request, role: str):
         "role_title": ROLE_TITLES[role],
         "current_user": user,
         "current_user_profile": None,
+        "prefill_name": "",
+        "prefill_email": "",
         "error": None
     })
 
@@ -203,13 +246,15 @@ def register_submit(
             "request": request, "role": role,
             "role_title": ROLE_TITLES[role],
             "current_user": None, "current_user_profile": None,
+            "prefill_name": full_name.strip(),
+            "prefill_email": email.strip(),
             "error": msg
         })
 
-    if password != confirm_password:
-        return render_error("Passwords do not match. Please try again.")
-    if len(password) < 6:
-        return render_error("Password must be at least 6 characters long.")
+    validation_err = validate_registration_input(full_name, email, password, confirm_password)
+    if validation_err:
+        return render_error(validation_err)
+
     existing = db.get_user_by_email(email)
     if existing:
         return render_error("An account with this email already exists. Please login instead.")
@@ -237,12 +282,9 @@ def admin_create_user(
     if not user or user["role"] != "admin":
         return RedirectResponse("/login?error=Access+denied.", status_code=303)
 
-    if password != confirm_password:
-        return admin_accounts_redirect("Passwords+do+not+match.", "error")
-    if len(password) < 6:
-        return admin_accounts_redirect("Password+must+be+at+least+6+characters.", "error")
-    if not full_name.strip() or not email.strip():
-        return admin_accounts_redirect("Name+and+email+are+required.", "error")
+    validation_err = validate_registration_input(full_name, email, password, confirm_password)
+    if validation_err:
+        return admin_accounts_redirect(validation_err.replace(" ", "+"), "error")
     if db.get_user_by_email(email):
         return admin_accounts_redirect("An+account+with+that+email+already+exists.", "error")
 
@@ -409,7 +451,7 @@ async def admin_dashboard(request: Request):
 
     (
         alumni_list, student_list, events, jobs, notifications,
-        pending_requests, active_connections, profile,
+        pending_requests, active_connections, sent_requests, profile, msg_summaries,
     ) = await asyncio.gather(
         run_in_threadpool(db.get_all_profiles, "alumni"),
         run_in_threadpool(db.get_all_profiles, "student"),
@@ -418,20 +460,30 @@ async def admin_dashboard(request: Request):
         run_in_threadpool(db.get_notifications_for_role, "admin"),
         run_in_threadpool(db.get_pending_requests, user["id"]),
         run_in_threadpool(db.get_accepted_connections, user["id"]),
+        run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
+        run_in_threadpool(db.get_connection_message_summaries, user["id"]),
     )
 
-    connected_peer_ids    = {c["peer_id"] for c in active_connections}
+    active_connections        = enrich_connections_with_messages(active_connections, msg_summaries)
+    connected_peer_ids        = {c["peer_id"] for c in active_connections}
+    pending_sent_peer_ids     = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
+    pending_received_peer_ids = {r["sender_id"]: r["id"] for r in pending_requests}
 
     ctx = build_tpl_context(request, user, {
-        "alumni_list":          alumni_list,
-        "student_list":         student_list,
-        "events":               events,
-        "jobs":                 jobs,
-        "notifications":        notifications,
-        "pending_requests":     pending_requests,
-        "active_connections":   active_connections,
-        "connected_peer_ids":   connected_peer_ids,
+        "alumni_list":               alumni_list,
+        "student_list":              student_list,
+        "events":                    events,
+        "jobs":                      jobs,
+        "notifications":             notifications,
+        "pending_requests":          pending_requests,
+        "sent_requests":             sent_requests,
+        "active_connections":        active_connections,
+        "connected_peer_ids":        connected_peer_ids,
+        "pending_sent_peer_ids":     pending_sent_peer_ids,
+        "pending_received_peer_ids": pending_received_peer_ids,
+        "nav_pending_count":         len(pending_requests),
+        "nav_notifications_count":   len(notifications),
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_admin.html", ctx)
 
@@ -449,7 +501,7 @@ async def alumni_dashboard(request: Request):
 
     (
         profile, student_list, events, notifications, pending_requests,
-        active_connections, sent_requests, all_jobs, admin_users,
+        active_connections, sent_requests, all_jobs, admin_users, msg_summaries,
     ) = await asyncio.gather(
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
         run_in_threadpool(db.get_all_profiles, "student"),
@@ -460,6 +512,7 @@ async def alumni_dashboard(request: Request):
         run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(db.get_all_jobs),
         run_in_threadpool(db.get_all_profiles, "admin"),
+        run_in_threadpool(db.get_connection_message_summaries, user["id"]),
     )
 
     my_posted_jobs = [j for j in all_jobs if j["posted_by"] == user["id"]]
@@ -470,6 +523,7 @@ async def alumni_dashboard(request: Request):
         if admin_users else None
     )
 
+    active_connections        = enrich_connections_with_messages(active_connections, msg_summaries)
     connected_peer_ids        = {c["peer_id"] for c in active_connections}
     pending_sent_peer_ids     = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
     pending_received_peer_ids = {r["sender_id"]: r["id"] for r in pending_requests}
@@ -488,6 +542,8 @@ async def alumni_dashboard(request: Request):
         "pending_received_peer_ids": pending_received_peer_ids,
         "admin_users":               admin_users,
         "admin_user":                admin_user,
+        "nav_pending_count":         len(pending_requests),
+        "nav_notifications_count":   len(notifications),
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_alumni.html", ctx)
 
@@ -505,7 +561,7 @@ async def student_dashboard(request: Request):
 
     (
         profile, alumni_list, events, notifications, jobs, pending_requests,
-        active_connections, sent_requests, admin_users,
+        active_connections, sent_requests, admin_users, msg_summaries,
     ) = await asyncio.gather(
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
         run_in_threadpool(db.get_all_profiles, "alumni"),
@@ -516,12 +572,14 @@ async def student_dashboard(request: Request):
         run_in_threadpool(db.get_accepted_connections, user["id"]),
         run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(db.get_all_profiles, "admin"),
+        run_in_threadpool(db.get_connection_message_summaries, user["id"]),
     )
     admin_user = (
         await run_in_threadpool(db.get_user_by_id, admin_users[0]["user_id"])
         if admin_users else None
     )
 
+    active_connections        = enrich_connections_with_messages(active_connections, msg_summaries)
     connected_peer_ids        = {c["peer_id"] for c in active_connections}
     pending_sent_peer_ids     = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
     pending_received_peer_ids = {r["sender_id"]: r["id"] for r in pending_requests}
@@ -544,8 +602,21 @@ async def student_dashboard(request: Request):
         "pending_received_peer_ids": pending_received_peer_ids,
         "admin_users":               admin_users,
         "admin_user":                admin_user,
+        "nav_pending_count":         len(pending_requests),
+        "nav_notifications_count":   len(notifications),
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_student.html", ctx)
+
+
+# ─── Live Activity API ────────────────────────────────────────────────────────
+
+@app.get("/api/activity")
+async def activity_status(request: Request):
+    token = request.cookies.get("session_token")
+    user = await run_in_threadpool(get_session, token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return await run_in_threadpool(db.get_user_activity_summary, user["id"], user["role"])
 
 
 # ─── Message Requests ─────────────────────────────────────────────────────────
@@ -560,8 +631,6 @@ def send_request(
     user = get_session(token)
     if not user:
         return RedirectResponse("/?error=Please+login+first.", status_code=303)
-    if user["role"] == "admin":
-        return network_redirect("admin", "Admins+cannot+send+message+requests.", "error")
 
     receiver = db.get_user_by_id(receiver_id)
     if not receiver:
@@ -785,10 +854,13 @@ def create_notification(
         return RedirectResponse("/?error=Only+HOD+Admin+can+send+notifications.", status_code=303)
 
     if target_role not in ("all", "alumni", "student"):
-        return redirect_with_msg("/dashboard/admin", "Invalid+target+audience.", "error")
+        return RedirectResponse("/dashboard/admin?error=Invalid+target+audience.#tab-notices", status_code=303)
+
+    if not title.strip() or not content.strip():
+        return RedirectResponse("/dashboard/admin?error=Notification+title+and+message+are+required.#tab-notices", status_code=303)
 
     db.create_notification(user["id"], target_role, title, content)
-    return redirect_with_msg("/dashboard/admin", "Notification+broadcasted+successfully!")
+    return RedirectResponse("/dashboard/admin?success=Notification+broadcasted+successfully!#tab-notices", status_code=303)
 
 
 # ─── Admin: Delete User ───────────────────────────────────────────────────────
