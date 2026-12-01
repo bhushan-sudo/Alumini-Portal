@@ -88,6 +88,11 @@ def admin_accounts_redirect(msg: str, kind: str = "success"):
     return RedirectResponse(f"/dashboard/admin?{kind}={msg}#tab-admins", status_code=303)
 
 
+def network_redirect(role: str, msg: str, kind: str = "success"):
+    tab = "tab-requests" if role == "admin" else "tab-network"
+    return RedirectResponse(f"/dashboard/{role}?{kind}={msg}#{tab}", status_code=303)
+
+
 def require_auth(request: Request, role: str = None):
     """
     Returns the authenticated user dict or raises a redirect.
@@ -108,6 +113,14 @@ def require_auth(request: Request, role: str = None):
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
+    global DB_INIT_ERROR
+    if DB_INIT_ERROR:
+        try:
+            await run_in_threadpool(db.init_db)
+            DB_INIT_ERROR = None
+        except Exception as exc:
+            DB_INIT_ERROR = str(exc)
+
     token = request.cookies.get("session_token")
     user = await run_in_threadpool(get_session, token)
     if user:
@@ -451,26 +464,30 @@ async def alumni_dashboard(request: Request):
 
     my_posted_jobs = [j for j in all_jobs if j["posted_by"] == user["id"]]
 
-    # Admin user for quick connect
+    # Admin users for quick connect
     admin_user = (
         await run_in_threadpool(db.get_user_by_id, admin_users[0]["user_id"])
         if admin_users else None
     )
 
-    connected_peer_ids    = {c["peer_id"] for c in active_connections}
-    pending_sent_peer_ids = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
+    connected_peer_ids        = {c["peer_id"] for c in active_connections}
+    pending_sent_peer_ids     = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
+    pending_received_peer_ids = {r["sender_id"]: r["id"] for r in pending_requests}
 
     ctx = build_tpl_context(request, user, {
-        "profile":              profile,
-        "student_list":         student_list,
-        "events":               events,
-        "notifications":        notifications,
-        "my_posted_jobs":       my_posted_jobs,
-        "pending_requests":     pending_requests,
-        "active_connections":   active_connections,
-        "connected_peer_ids":   connected_peer_ids,
-        "pending_sent_peer_ids": pending_sent_peer_ids,
-        "admin_user":           admin_user,
+        "profile":                   profile,
+        "student_list":              student_list,
+        "events":                    events,
+        "notifications":             notifications,
+        "my_posted_jobs":            my_posted_jobs,
+        "pending_requests":          pending_requests,
+        "sent_requests":             sent_requests,
+        "active_connections":        active_connections,
+        "connected_peer_ids":        connected_peer_ids,
+        "pending_sent_peer_ids":     pending_sent_peer_ids,
+        "pending_received_peer_ids": pending_received_peer_ids,
+        "admin_users":               admin_users,
+        "admin_user":                admin_user,
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_alumni.html", ctx)
 
@@ -505,24 +522,28 @@ async def student_dashboard(request: Request):
         if admin_users else None
     )
 
-    connected_peer_ids    = {c["peer_id"] for c in active_connections}
-    pending_sent_peer_ids = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
+    connected_peer_ids        = {c["peer_id"] for c in active_connections}
+    pending_sent_peer_ids     = {r["receiver_id"] for r in sent_requests if r["status"] == "pending"}
+    pending_received_peer_ids = {r["sender_id"]: r["id"] for r in pending_requests}
 
     # Count jobs applied by this student
     applied_job_count = sum(1 for j in jobs if j.get("has_applied"))
 
     ctx = build_tpl_context(request, user, {
-        "profile":              profile,
-        "alumni_list":          alumni_list,
-        "events":               events,
-        "notifications":        notifications,
-        "jobs":                 jobs,
-        "applied_job_count":    applied_job_count,
-        "pending_requests":     pending_requests,
-        "active_connections":   active_connections,
-        "connected_peer_ids":   connected_peer_ids,
-        "pending_sent_peer_ids": pending_sent_peer_ids,
-        "admin_user":           admin_user,
+        "profile":                   profile,
+        "alumni_list":               alumni_list,
+        "events":                    events,
+        "notifications":             notifications,
+        "jobs":                      jobs,
+        "applied_job_count":         applied_job_count,
+        "pending_requests":          pending_requests,
+        "sent_requests":             sent_requests,
+        "active_connections":        active_connections,
+        "connected_peer_ids":        connected_peer_ids,
+        "pending_sent_peer_ids":     pending_sent_peer_ids,
+        "pending_received_peer_ids": pending_received_peer_ids,
+        "admin_users":               admin_users,
+        "admin_user":                admin_user,
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_student.html", ctx)
 
@@ -540,30 +561,34 @@ def send_request(
     if not user:
         return RedirectResponse("/?error=Please+login+first.", status_code=303)
     if user["role"] == "admin":
-        return redirect_with_msg("/dashboard/admin", "Admins+cannot+send+message+requests.", "error")
+        return network_redirect("admin", "Admins+cannot+send+message+requests.", "error")
 
     receiver = db.get_user_by_id(receiver_id)
     if not receiver:
-        return redirect_with_msg(f"/dashboard/{user['role']}", "User+not+found.", "error")
+        return network_redirect(user["role"], "User+not+found.", "error")
 
     if receiver_id == user["id"]:
-        return redirect_with_msg(f"/dashboard/{user['role']}", "You+cannot+send+a+request+to+yourself.", "error")
+        return network_redirect(user["role"], "You+cannot+send+a+request+to+yourself.", "error")
 
     existing = db.get_connection_status(user["id"], receiver_id)
     if existing:
         if existing["status"] == "accepted":
             return RedirectResponse(f"/chat/{receiver_id}", status_code=303)
-        return redirect_with_msg(
-            f"/dashboard/{user['role']}",
-            "A+message+request+already+exists+with+this+user.",
-            "info"
-        )
+        if existing["status"] == "pending":
+            if existing["sender_id"] == receiver_id:
+                if db.update_message_request_status(existing["id"], user["id"], "accepted"):
+                    return RedirectResponse(f"/chat/{receiver_id}?success=Request+accepted!+Chat+is+now+open.", status_code=303)
+            return network_redirect(
+                user["role"],
+                "A+pending+message+request+already+exists+with+this+user.",
+                "info"
+            )
 
     success = db.send_message_request(user["id"], receiver_id, initial_message)
     if success:
-        return redirect_with_msg(f"/dashboard/{user['role']}",
-                                  f"Message+request+sent+to+{receiver['full_name'].replace(' ', '+')}!")
-    return redirect_with_msg(f"/dashboard/{user['role']}", "Failed+to+send+request.", "error")
+        return network_redirect(user["role"],
+                                f"Message+request+sent+to+{receiver['full_name'].replace(' ', '+')}!")
+    return network_redirect(user["role"], "Failed+to+send+request.", "error")
 
 
 @app.post("/requests/respond")
@@ -578,14 +603,13 @@ def respond_request(
         return RedirectResponse("/?error=Please+login+first.", status_code=303)
 
     if status not in ("accepted", "rejected"):
-        return redirect_with_msg(f"/dashboard/{user['role']}", "Invalid+response.", "error")
+        return network_redirect(user["role"], "Invalid+response.", "error")
 
     success = db.update_message_request_status(request_id, user["id"], status)
     if success:
         verb = "accepted" if status == "accepted" else "declined"
-        return redirect_with_msg(f"/dashboard/{user['role']}",
-                                  f"Message+request+{verb}+successfully!")
-    return redirect_with_msg(f"/dashboard/{user['role']}", "Could+not+update+request.", "error")
+        return network_redirect(user["role"], f"Message+request+{verb}+successfully!")
+    return network_redirect(user["role"], "Could+not+update+request.", "error")
 
 
 # ─── Chat (Direct Messaging) ──────────────────────────────────────────────────
@@ -598,12 +622,12 @@ def chat_page(request: Request, peer_id: int):
         return RedirectResponse("/?error=Please+login+to+access+messages.", status_code=303)
 
     if not db.can_communicate(user["id"], peer_id):
-        return redirect_with_msg(f"/dashboard/{user['role']}",
-                                  "You+need+an+accepted+message+request+to+start+a+chat.", "error")
+        return network_redirect(user["role"],
+                                "You+need+an+accepted+message+request+to+start+a+chat.", "error")
 
     peer = db.get_user_by_id(peer_id)
     if not peer:
-        return redirect_with_msg(f"/dashboard/{user['role']}", "User+not+found.", "error")
+        return network_redirect(user["role"], "User+not+found.", "error")
 
     peer_profile = db.get_profile_by_user_id(peer_id) or {}
     messages     = db.get_conversation_history(user["id"], peer_id)
@@ -614,6 +638,17 @@ def chat_page(request: Request, peer_id: int):
         "messages":     messages,
     })
     return templates.TemplateResponse("chat.html", ctx)
+
+
+@app.get("/chat/{peer_id}/messages")
+def chat_messages_json(request: Request, peer_id: int):
+    token = request.cookies.get("session_token")
+    user = get_session(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if not db.can_communicate(user["id"], peer_id):
+        raise HTTPException(status_code=403, detail="No accepted connection")
+    return {"messages": db.get_conversation_history(user["id"], peer_id)}
 
 
 @app.post("/messages/send")
@@ -632,8 +667,8 @@ def send_message(
 
     msg_id = db.insert_message(user["id"], receiver_id, content)
     if msg_id is None:
-        return redirect_with_msg(f"/dashboard/{user['role']}",
-                                  "Cannot+send+message.+No+accepted+connection+exists.", "error")
+        return network_redirect(user["role"],
+                                "Cannot+send+message.+No+accepted+connection+exists.", "error")
     return RedirectResponse(f"/chat/{receiver_id}", status_code=303)
 
 

@@ -541,7 +541,7 @@
                 {% if conn.avatar_url %}
                   <img src="{{ conn.avatar_url }}" alt="avatar" class="user-avatar-sm">
                 {% else %}
-                  <span class="user-avatar-sm">{{ conn.full_name[0] | upper }}</span>
+                  <span class="user-avatar-sm">{{ (conn.full_name[:1] | upper) if conn.full_name else '?' }}</span>
                 {% endif %}
                 <div>
                   <strong>{{ conn.full_name }}</strong>

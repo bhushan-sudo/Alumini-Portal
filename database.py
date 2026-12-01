@@ -1,6 +1,7 @@
 import sqlite3
 import os
 import tempfile
+import threading
 from typing import Optional, List, Dict, Any
 from dotenv import load_dotenv
 from auth import hash_password
@@ -24,9 +25,9 @@ else:
 
 if USE_SUPABASE_API:
     from supabase import create_client
-    _sb_client = create_client(SUPABASE_URL, SUPABASE_KEY)
+    _sb_local = threading.local()
 else:
-    _sb_client = None
+    _sb_local = None
 
 if os.environ.get("VERCEL") or not os.access(BASE_DIR, os.W_OK):
     DB_PATH = os.path.join(tempfile.gettempdir(), "portal.db")
@@ -35,7 +36,14 @@ else:
 
 
 def _sb():
-    return _sb_client
+    """Returns a thread-local Supabase client to avoid concurrent httpx socket errors."""
+    if not USE_SUPABASE_API:
+        return None
+    client = getattr(_sb_local, "client", None)
+    if client is None:
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        _sb_local.client = client
+    return client
 
 
 def _sb_users_map(user_ids: List[int]) -> Dict[int, Dict[str, Any]]:
@@ -482,12 +490,37 @@ def get_connection_status(user_a: int, user_b: int) -> Optional[Dict[str, Any]]:
 
 
 def send_message_request(sender_id: int, receiver_id: int, initial_message: str = "") -> bool:
+    msg = initial_message.strip()
+    existing = get_connection_status(sender_id, receiver_id)
+    if existing:
+        if existing["status"] == "rejected":
+            if USE_SUPABASE_API:
+                res = _sb().table("message_requests").update({
+                    "sender_id": sender_id,
+                    "receiver_id": receiver_id,
+                    "initial_message": msg,
+                    "status": "pending",
+                }).eq("id", existing["id"]).execute()
+                return bool(res.data)
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute('''
+                UPDATE message_requests
+                SET sender_id = ?, receiver_id = ?, initial_message = ?, status = 'pending', updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            ''', (sender_id, receiver_id, msg, existing["id"]))
+            updated = cursor.rowcount > 0
+            conn.commit()
+            conn.close()
+            return updated
+        return False
+
     if USE_SUPABASE_API:
         try:
             _sb().table("message_requests").insert({
                 "sender_id": sender_id,
                 "receiver_id": receiver_id,
-                "initial_message": initial_message.strip(),
+                "initial_message": msg,
                 "status": "pending",
             }).execute()
             return True
@@ -499,7 +532,7 @@ def send_message_request(sender_id: int, receiver_id: int, initial_message: str 
         cursor.execute('''
             INSERT INTO message_requests (sender_id, receiver_id, initial_message, status)
             VALUES (?, ?, ?, 'pending')
-        ''', (sender_id, receiver_id, initial_message.strip()))
+        ''', (sender_id, receiver_id, msg))
         conn.commit()
         success = True
     except INTEGRITY_ERRORS:

@@ -51,18 +51,65 @@
   </div>
   <div class="stat-box">
     <div>
-      <div class="stat-value" style="color: #7c3aed;">{{ pending_requests | length }}</div>
-      <div class="stat-label">Pending Requests</div>
+      <div class="stat-value" style="color: #7c3aed;" data-notification-count="{{ current_user.id }}">{{ notifications | length }}</div>
+      <div class="stat-label">Unread Notifications</div>
     </div>
-    <div style="font-size: 1.8rem;">📩</div>
+    <div style="font-size: 1.8rem;">🔔</div>
   </div>
+</div>
+
+<!-- Live Notifications & Alerts Panel (Visible on Student Dashboard) -->
+<div class="card" style="margin-bottom: 1.5rem; border-left: 4px solid #059669;">
+  <div class="card-header" style="margin-bottom: 0.75rem; padding-bottom: 0.65rem;">
+    <h2 class="card-title">
+      🔔 Student Notifications
+      <span class="badge badge-student" style="margin-left: 0.35rem;">
+        <span data-notification-count="{{ current_user.id }}">{{ notifications | length }}</span> Unread
+      </span>
+    </h2>
+    <div style="display: flex; gap: 0.5rem; align-items: center;">
+      {% if notifications %}
+        <button type="button" class="btn btn-secondary btn-sm" data-toggle-read-notifications>Show Read</button>
+      {% endif %}
+      <button type="button" class="btn btn-secondary btn-sm" onclick="openDashboardTab('tab-notices')">View All Notices</button>
+    </div>
+  </div>
+
+  {% if pending_requests %}
+    <div class="alert alert-info" style="margin-bottom: 0.85rem;">
+      <span>📩 You have <strong>{{ pending_requests | length }}</strong> pending message request(s) waiting for your response.</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="openDashboardTab('tab-network')">Review Requests &rarr;</button>
+    </div>
+  {% endif %}
+
+  {% if not notifications %}
+    <p style="color: var(--text-muted); font-size: 0.9rem;">No notifications posted by HOD / Administration yet.</p>
+  {% else %}
+    <div class="notification-list" data-user-id="{{ current_user.id }}" style="display: flex; flex-direction: column; gap: 0.65rem;">
+      {% for n in notifications %}
+        <div data-notification-id="{{ n.id }}" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-left: 4px solid #059669; border-radius: var(--radius); background: #f8fafc;">
+          <div>
+            <div style="font-weight: 700; color: #065f46; font-size: 0.96rem;">{{ n.title }}</div>
+            <div style="font-size: 0.86rem; color: #334155; margin: 0.2rem 0;">{{ n.content }}</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">
+              From <strong>{{ n.sender_name or 'HOD Admin' }}</strong> &bull; {{ n.created_at[:10] if n.created_at else '' }}
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read style="white-space: nowrap;">Mark as read</button>
+        </div>
+      {% endfor %}
+      <p data-notification-empty hidden style="color: var(--text-muted); font-size: 0.88rem; margin: 0;">
+        ✅ You're all caught up! No unread notifications. Click <strong>Show Read</strong> above to view past notices.
+      </p>
+    </div>
+  {% endif %}
 </div>
 
 <!-- Navigation Tabs -->
 <div class="tabs">
   <button class="tab-btn active" onclick="showTab('tab-jobs', this)">💼 Jobs &amp; Drives ({{ jobs | length }})</button>
   <button class="tab-btn" onclick="showTab('tab-events', this)">📅 Events &amp; Workshops ({{ events | length }})</button>
-  <button class="tab-btn" onclick="showTab('tab-notices', this)">🔔 Department Notices (<span data-notification-count="{{ current_user.id }}">{{ notifications | length }}</span>)</button>
+  <button class="tab-btn" onclick="showTab('tab-notices', this)">🔔 Notifications (<span data-notification-count="{{ current_user.id }}">{{ notifications | length }}</span>)</button>
   <button class="tab-btn" onclick="showTab('tab-network', this)">
     🤝 Mentorship &amp; Connect
     {% if pending_requests %}
@@ -191,11 +238,14 @@
   </div>
 </div>
 
-<!-- TAB 3: DEPARTMENT NOTICES -->
+<!-- TAB 3: NOTIFICATIONS -->
 <div id="tab-notices" class="tab-content" style="display: none;">
   <div class="card">
     <div class="card-header">
-      <h2 class="card-title">Department &amp; Placement Notices</h2>
+      <h2 class="card-title">🔔 Department &amp; Placement Notifications</h2>
+      {% if notifications %}
+        <button type="button" class="btn btn-secondary btn-sm" data-toggle-read-notifications>Show Read</button>
+      {% endif %}
     </div>
 
     {% if not notifications %}
@@ -210,11 +260,14 @@
             </div>
             <p style="font-size: 0.92rem; color: #334155; margin-bottom: 0.4rem;">{{ n.content }}</p>
             <div style="font-size: 0.78rem; color: var(--text-muted);">
-              From: <strong>{{ n.sender_name }} (HOD Admin)</strong>
+              From: <strong>{{ n.sender_name or 'HOD Admin' }}</strong>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read style="margin-top: 0.75rem;">Mark as read</button>
           </div>
         {% endfor %}
+        <p data-notification-empty hidden style="color: var(--text-muted); text-align: center; padding: 1.5rem;">
+          ✅ All notifications marked as read. Click <strong>Show Read</strong> above to view them again.
+        </p>
       </div>
     {% endif %}
   </div>
@@ -242,7 +295,7 @@
                 {% if conn.avatar_url %}
                   <img src="{{ conn.avatar_url }}" alt="avatar" class="user-avatar-sm">
                 {% else %}
-                  <span class="user-avatar-sm">{{ conn.full_name[0] | upper }}</span>
+                  <span class="user-avatar-sm">{{ (conn.full_name[:1] | upper) if conn.full_name else '?' }}</span>
                 {% endif %}
                 <div>
                   <strong>{{ conn.full_name }}</strong>
@@ -275,7 +328,7 @@
                     <strong>{{ req.sender_name }}</strong>
                     <span class="badge badge-{{ req.sender_role }}" style="margin-left: 0.25rem;">{{ req.sender_role }}</span>
                   </div>
-                  <small style="color: var(--text-muted);">{{ req.created_at }}</small>
+                  <small style="color: var(--text-muted);">{{ req.created_at[:10] if req.created_at else '' }}</small>
                 </div>
                 {% if req.initial_message %}
                   <p style="font-size: 0.85rem; background: #ffffff; padding: 0.4rem 0.6rem; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 0.5rem;">
@@ -299,6 +352,36 @@
           </div>
         {% endif %}
       </div>
+
+      <!-- Sent Requests History -->
+      <div style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
+        <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">
+          📤 Sent Requests ({{ sent_requests | length }})
+        </h3>
+        {% if not sent_requests %}
+          <p style="color: var(--text-muted); font-size: 0.88rem;">You haven't sent any message requests yet.</p>
+        {% else %}
+          <div style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 220px; overflow-y: auto;">
+            {% for sr in sent_requests %}
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: #f8fafc;">
+                <div>
+                  <strong>{{ sr.receiver_name }}</strong>
+                  <span class="badge badge-{{ sr.receiver_role }}" style="margin-left: 0.25rem;">{{ sr.receiver_role }}</span>
+                  {% if sr.initial_message %}
+                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">"{{ sr.initial_message }}"</div>
+                  {% endif %}
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                  <span class="badge badge-{{ sr.status }}">{{ sr.status | title }}</span>
+                  {% if sr.status == 'accepted' %}
+                    <a href="/chat/{{ sr.receiver_id }}" class="btn btn-primary btn-sm">Chat</a>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
     </div>
 
     <!-- Connect with Alumni and Admin -->
@@ -307,27 +390,43 @@
         <h2 class="card-title">Send Message Request to Alumni &amp; Admin</h2>
       </div>
 
-      <!-- Quick Connect with HOD Admin -->
+      <!-- Quick Connect with HOD / Admin Accounts -->
       <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: var(--radius); padding: 0.85rem; margin-bottom: 1.25rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <div>
-            <strong style="color: #6b21a8;">🏛️ Admin [HOD] Office</strong>
-            <div style="font-size: 0.8rem; color: #475569;">Connect with Department Head for academic &amp; career guidance</div>
-          </div>
-          {% if admin_user %}
-            {% if admin_user.id in connected_peer_ids %}
-              <a href="/chat/{{ admin_user.id }}" class="btn btn-primary btn-sm">💬 Chat HOD</a>
-            {% elif admin_user.id in pending_sent_peer_ids %}
-              <span class="badge badge-pending">Request Sent</span>
-            {% else %}
-              <form method="POST" action="/requests/send">
-                <input type="hidden" name="receiver_id" value="{{ admin_user.id }}">
-                <input type="hidden" name="initial_message" value="Respected HOD Sir, I would like to seek guidance regarding placement preparations.">
-                <button type="submit" class="btn btn-primary btn-sm" style="background-color: #6b21a8; border-color: #6b21a8;">Send Request</button>
-              </form>
-            {% endif %}
-          {% endif %}
+        <div style="margin-bottom: 0.6rem;">
+          <strong style="color: #6b21a8;">🏛️ Admin [HOD] Office</strong>
+          <div style="font-size: 0.8rem; color: #475569;">Connect with Department Head / Admin for academic &amp; placement guidance</div>
         </div>
+        {% if admin_users %}
+          <div style="display: flex; flex-direction: column; gap: 0.55rem;">
+            {% for adm in admin_users %}
+              <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; border: 1px solid #e9d5ff; border-radius: var(--radius); padding: 0.55rem 0.7rem;">
+                <div>
+                  <strong style="font-size: 0.88rem; color: #4c1d95;">{{ adm.full_name }}</strong>
+                  <div style="font-size: 0.75rem; color: var(--text-muted);">{{ adm.designation or 'Administrator / HOD' }} &bull; {{ adm.email }}</div>
+                </div>
+                <div>
+                  {% if adm.user_id in connected_peer_ids %}
+                    <a href="/chat/{{ adm.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
+                  {% elif adm.user_id in pending_received_peer_ids %}
+                    <form method="POST" action="/requests/respond">
+                      <input type="hidden" name="request_id" value="{{ pending_received_peer_ids[adm.user_id] }}">
+                      <input type="hidden" name="status" value="accepted">
+                      <button type="submit" class="btn btn-success btn-sm">Accept</button>
+                    </form>
+                  {% elif adm.user_id in pending_sent_peer_ids %}
+                    <span class="badge badge-pending">Request Sent</span>
+                  {% else %}
+                    <form method="POST" action="/requests/send">
+                      <input type="hidden" name="receiver_id" value="{{ adm.user_id }}">
+                      <input type="hidden" name="initial_message" value="Respected Sir/Madam, I would like to seek guidance regarding placement preparations.">
+                      <button type="submit" class="btn btn-primary btn-sm" style="background-color: #6b21a8; border-color: #6b21a8;">Send Request</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
       </div>
 
       <!-- Placed Alumni Directory for Mentorship -->
@@ -340,30 +439,40 @@
       {% else %}
         <div style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 400px; overflow-y: auto;">
           {% for a in alumni_list %}
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius);">
-              <div>
-                <strong>{{ a.full_name }}</strong> &bull; <span style="color: #1e40af; font-weight: 600;">{{ a.company or 'Placed' }}</span>
-                <div style="font-size: 0.8rem; color: var(--text-muted);">
-                  Role: {{ a.designation or 'Software Engineer' }} &bull; Batch: {{ a.batch_year or '-' }}
+            <div style="padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius);">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+                <div>
+                  <strong>{{ a.full_name }}</strong> &bull; <span style="color: #1e40af; font-weight: 600;">{{ a.company or 'Placed' }}</span>
+                  <div style="font-size: 0.8rem; color: var(--text-muted);">
+                    Role: {{ a.designation or 'Software Engineer' }} &bull; Batch: {{ a.batch_year or '-' }}
+                  </div>
+                  <div style="font-size: 0.78rem; color: #475569;">
+                    Skills: {{ a.skills or 'Software Development' }}
+                  </div>
                 </div>
-                <div style="font-size: 0.78rem; color: #475569;">
-                  Skills: {{ a.skills or 'Software Development' }}
+
+                <div>
+                  {% if a.user_id in connected_peer_ids %}
+                    <a href="/chat/{{ a.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
+                  {% elif a.user_id in pending_received_peer_ids %}
+                    <form method="POST" action="/requests/respond">
+                      <input type="hidden" name="request_id" value="{{ pending_received_peer_ids[a.user_id] }}">
+                      <input type="hidden" name="status" value="accepted">
+                      <button type="submit" class="btn btn-success btn-sm">Accept</button>
+                    </form>
+                  {% elif a.user_id in pending_sent_peer_ids %}
+                    <span class="badge badge-pending">Sent</span>
+                  {% endif %}
                 </div>
               </div>
 
-              <div>
-                {% if a.user_id in connected_peer_ids %}
-                  <a href="/chat/{{ a.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
-                {% elif a.user_id in pending_sent_peer_ids %}
-                  <span class="badge badge-pending">Sent</span>
-                {% else %}
-                  <form method="POST" action="/requests/send">
-                    <input type="hidden" name="receiver_id" value="{{ a.user_id }}">
-                    <input type="hidden" name="initial_message" value="Hi {{ a.full_name }}, I am a junior student interested in your field. Would love to connect and learn!">
-                    <button type="submit" class="btn btn-secondary btn-sm">Request</button>
-                  </form>
-                {% endif %}
-              </div>
+              {% if a.user_id not in connected_peer_ids and a.user_id not in pending_received_peer_ids and a.user_id not in pending_sent_peer_ids %}
+                <form method="POST" action="/requests/send" style="display: flex; gap: 0.45rem; margin-top: 0.55rem;">
+                  <input type="hidden" name="receiver_id" value="{{ a.user_id }}">
+                  <input type="text" name="initial_message" class="form-control" style="font-size: 0.8rem; padding: 0.35rem 0.55rem;" placeholder="Optional intro note for {{ a.full_name }}...">
+                  <button type="submit" class="btn btn-secondary btn-sm" style="white-space: nowrap;">Send Request</button>
+                </form>
+              {% endif %}
             </div>
           {% endfor %}
         </div>
@@ -381,7 +490,15 @@
     document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     document.getElementById(tabId).style.display = 'block';
-    btn.classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  function openDashboardTab(tabId) {
+    const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+    if (targetBtn) {
+      showTab(tabId, targetBtn);
+      targetBtn.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   window.addEventListener('DOMContentLoaded', () => {

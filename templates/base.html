@@ -83,47 +83,74 @@
 
   <script>
     document.addEventListener("DOMContentLoaded", () => {
-      document.querySelectorAll(".notification-list").forEach(list => {
-        const storageKey = `portal-read-notifications:${list.dataset.userId}`;
-        let readIds;
-        try {
-          readIds = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
-        } catch (error) {
-          console.error("Could not load read notification state.", error);
+      const lists = Array.from(document.querySelectorAll(".notification-list"));
+      if (!lists.length) return;
+
+      const userId = lists[0].dataset.userId;
+      const storageKey = `portal-read-notifications:${userId}`;
+      let readIds;
+      try {
+        readIds = new Set(JSON.parse(localStorage.getItem(storageKey) || "[]"));
+      } catch (error) {
+        console.error("Could not load read notification state.", error);
+        readIds = new Set();
+      }
+      let showRead = false;
+
+      const syncNotifications = () => {
+        const unreadIds = new Set();
+        lists.forEach(list => {
+          const cards = Array.from(list.querySelectorAll("[data-notification-id]"));
+          let visibleCount = 0;
+          cards.forEach(card => {
+            const isRead = readIds.has(card.dataset.notificationId);
+            if (!isRead) unreadIds.add(card.dataset.notificationId);
+            const shouldHide = isRead && !showRead;
+            card.hidden = shouldHide;
+            card.style.opacity = isRead ? "0.7" : "1";
+            const btn = card.querySelector("[data-mark-notification-read]");
+            if (btn) btn.hidden = isRead;
+            if (!shouldHide) visibleCount += 1;
+          });
+          const emptyMsg = list.querySelector("[data-notification-empty]");
+          if (emptyMsg) {
+            emptyMsg.hidden = visibleCount > 0;
+          }
+        });
+
+        document.querySelectorAll("[data-notification-count]").forEach(counter => {
+          if (counter.dataset.notificationCount === userId) {
+            counter.textContent = unreadIds.size;
+          }
+        });
+
+        document.querySelectorAll("[data-toggle-read-notifications]").forEach(btn => {
+          btn.textContent = showRead ? "Hide Read" : "Show Read";
+        });
+      };
+
+      syncNotifications();
+
+      document.addEventListener("click", event => {
+        const toggleBtn = event.target.closest("[data-toggle-read-notifications]");
+        if (toggleBtn) {
+          showRead = !showRead;
+          syncNotifications();
           return;
         }
 
-        const cards = Array.from(list.querySelectorAll("[data-notification-id]"));
-        const updateCount = () => {
-          const unreadCount = cards.filter(card => !card.hidden).length;
-          document.querySelectorAll("[data-notification-count]").forEach(counter => {
-            if (counter.dataset.notificationCount === list.dataset.userId) {
-              counter.textContent = unreadCount;
-            }
-          });
-        };
+        const button = event.target.closest("[data-mark-notification-read]");
+        if (!button) return;
+        const card = button.closest("[data-notification-id]");
+        if (!card) return;
 
-        cards.forEach(card => {
-          card.hidden = readIds.has(card.dataset.notificationId);
-        });
-        updateCount();
-
-        list.addEventListener("click", event => {
-          const button = event.target.closest("[data-mark-notification-read]");
-          if (!button) return;
-          const card = button.closest("[data-notification-id]");
-          if (!card) return;
-
-          readIds.add(card.dataset.notificationId);
-          try {
-            localStorage.setItem(storageKey, JSON.stringify(Array.from(readIds)));
-          } catch (error) {
-            console.error("Could not save read notification state.", error);
-            return;
-          }
-          card.hidden = true;
-          updateCount();
-        });
+        readIds.add(card.dataset.notificationId);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(Array.from(readIds)));
+        } catch (error) {
+          console.error("Could not save read notification state.", error);
+        }
+        syncNotifications();
       });
     });
   </script>
