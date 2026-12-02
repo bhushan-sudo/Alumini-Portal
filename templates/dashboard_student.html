@@ -92,7 +92,7 @@
             <div style="font-weight: 700; color: #065f46; font-size: 0.96rem;">{{ n.title }}</div>
             <div style="font-size: 0.86rem; color: #334155; margin: 0.2rem 0;">{{ n.content }}</div>
             <div style="font-size: 0.75rem; color: var(--text-muted);">
-              From <strong>{{ n.sender_name or 'HOD Admin' }}</strong> &bull; {{ n.created_at[:10] if n.created_at else '' }}
+              From <strong>{{ n.sender_name or 'HOD Admin' }}</strong> &bull; {{ (n.created_at | string)[:10] if n.created_at else '' }}
             </div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read style="white-space: nowrap;">Mark as read</button>
@@ -303,9 +303,21 @@
                   <div style="font-size: 0.78rem; color: var(--text-muted);">
                     {{ conn.company or conn.designation or conn.email }}
                   </div>
+                  <div style="font-size: 0.78rem; color: #334155; margin-top: 0.2rem;">
+                    {% if conn.last_message %}
+                      {% if conn.last_sender_id == conn.peer_id %}
+                        <span class="badge badge-accepted" style="font-size: 0.68rem;">Reply</span>
+                      {% else %}
+                        <span>You:</span>
+                      {% endif %}
+                      {{ conn.last_message[:55] }}{% if conn.last_message | length > 55 %}...{% endif %}
+                    {% else %}
+                      <span style="color: var(--text-muted);">No messages yet — open chat to say hello</span>
+                    {% endif %}
+                  </div>
                 </div>
               </div>
-              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat</a>
+              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
             </div>
           {% endfor %}
         </div>

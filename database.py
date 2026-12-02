@@ -1,4 +1,5 @@
 import sqlite3
+import logging
 import os
 import tempfile
 import threading
@@ -7,14 +8,16 @@ from dotenv import load_dotenv
 from auth import hash_password
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "").strip()
 
+HAS_SUPABASE_API = bool(SUPABASE_URL and SUPABASE_KEY)
 USE_POSTGRES = DATABASE_URL.startswith(("postgresql://", "postgres://"))
-USE_SUPABASE_API = (not USE_POSTGRES) and bool(SUPABASE_URL and SUPABASE_KEY)
+USE_SUPABASE_API = (not USE_POSTGRES) and HAS_SUPABASE_API
 
 if USE_POSTGRES:
     import psycopg2
@@ -23,7 +26,7 @@ if USE_POSTGRES:
 else:
     INTEGRITY_ERRORS = (sqlite3.IntegrityError,)
 
-if USE_SUPABASE_API:
+if HAS_SUPABASE_API:
     from supabase import create_client
     _sb_local = threading.local()
 else:
@@ -253,6 +256,21 @@ def _init_sqlite_tables(cursor):
 
 def init_db():
     """Initializes tables (SQLite) and seeds the default admin account if not present."""
+    global USE_POSTGRES, USE_SUPABASE_API
+
+    if USE_POSTGRES:
+        try:
+            conn = get_db_connection()
+            conn.execute("SELECT 1")
+            conn.close()
+        except Exception as pg_exc:
+            if HAS_SUPABASE_API:
+                logger.warning("Direct Postgres connection failed (%s); falling back to Supabase REST API.", pg_exc)
+                USE_POSTGRES = False
+                USE_SUPABASE_API = True
+            else:
+                raise
+
     if USE_SUPABASE_API:
         res = _sb().table("users").select("id,password_hash").eq("role", "admin").limit(1).execute().data
         if not res:

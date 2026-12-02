@@ -51,11 +51,58 @@
   </div>
   <div class="stat-box">
     <div>
-      <div class="stat-value" style="color: #6b21a8;">{{ pending_requests | length }}</div>
-      <div class="stat-label">Pending Requests</div>
+      <div class="stat-value" style="color: #6b21a8;" data-notification-count="{{ current_user.id }}">{{ notifications | length }}</div>
+      <div class="stat-label">Unread Notifications</div>
     </div>
-    <div style="font-size: 1.8rem;">📩</div>
+    <div style="font-size: 1.8rem;">🔔</div>
   </div>
+</div>
+
+<!-- Live Notifications & Alerts Panel (Visible on Alumni Dashboard) -->
+<div class="card" style="margin-bottom: 1.5rem; border-left: 4px solid #1e40af;">
+  <div class="card-header" style="margin-bottom: 0.75rem; padding-bottom: 0.65rem;">
+    <h2 class="card-title">
+      🔔 Alumni Notifications
+      <span class="badge badge-alumni" style="margin-left: 0.35rem;">
+        <span data-notification-count="{{ current_user.id }}">{{ notifications | length }}</span> Unread
+      </span>
+    </h2>
+    <div style="display: flex; gap: 0.5rem; align-items: center;">
+      {% if notifications %}
+        <button type="button" class="btn btn-secondary btn-sm" data-toggle-read-notifications>Show Read</button>
+      {% endif %}
+      <button type="button" class="btn btn-secondary btn-sm" onclick="openDashboardTab('tab-notices')">View All Notices</button>
+    </div>
+  </div>
+
+  {% if pending_requests %}
+    <div class="alert alert-info" style="margin-bottom: 0.85rem; justify-content: space-between; align-items: center;">
+      <span>📩 You have <strong>{{ pending_requests | length }}</strong> pending message request(s) waiting for your response.</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="openDashboardTab('tab-network')">Review Requests &rarr;</button>
+    </div>
+  {% endif %}
+
+  {% if not notifications %}
+    <p style="color: var(--text-muted); font-size: 0.9rem;">No notifications posted by HOD / Administration yet.</p>
+  {% else %}
+    <div class="notification-list" data-user-id="{{ current_user.id }}" style="display: flex; flex-direction: column; gap: 0.65rem;">
+      {% for n in notifications %}
+        <div data-notification-id="{{ n.id }}" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-left: 4px solid #1e40af; border-radius: var(--radius); background: #f8fafc;">
+          <div>
+            <div style="font-weight: 700; color: #1e3a8a; font-size: 0.96rem;">{{ n.title }}</div>
+            <div style="font-size: 0.86rem; color: #334155; margin: 0.2rem 0;">{{ n.content }}</div>
+            <div style="font-size: 0.75rem; color: var(--text-muted);">
+              From <strong>{{ n.sender_name or 'HOD Admin' }}</strong> &bull; {{ (n.created_at | string)[:10] if n.created_at else '' }}
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read style="white-space: nowrap;">Mark as read</button>
+        </div>
+      {% endfor %}
+      <p data-notification-empty hidden style="color: var(--text-muted); font-size: 0.88rem; margin: 0;">
+        ✅ You're all caught up! No unread notifications. Click <strong>Show Read</strong> above to view past notices.
+      </p>
+    </div>
+  {% endif %}
 </div>
 
 <!-- Navigation Tabs -->
@@ -218,6 +265,9 @@
   <div class="card">
     <div class="card-header">
       <h2 class="card-title">Official Announcements &amp; Notifications</h2>
+      {% if notifications %}
+        <button type="button" class="btn btn-secondary btn-sm" data-toggle-read-notifications>Show Read</button>
+      {% endif %}
     </div>
 
     {% if not notifications %}
@@ -275,9 +325,21 @@
                   <div style="font-size: 0.78rem; color: var(--text-muted);">
                     {{ conn.roll_number or conn.designation or conn.email }}
                   </div>
+                  <div style="font-size: 0.78rem; color: #334155; margin-top: 0.2rem;">
+                    {% if conn.last_message %}
+                      {% if conn.last_sender_id == conn.peer_id %}
+                        <span class="badge badge-accepted" style="font-size: 0.68rem;">Reply</span>
+                      {% else %}
+                        <span>You:</span>
+                      {% endif %}
+                      {{ conn.last_message[:55] }}{% if conn.last_message | length > 55 %}...{% endif %}
+                    {% else %}
+                      <span style="color: var(--text-muted);">No messages yet — open chat to say hello</span>
+                    {% endif %}
+                  </div>
                 </div>
               </div>
-              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat</a>
+              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
             </div>
           {% endfor %}
         </div>
@@ -459,7 +521,15 @@
     document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     document.getElementById(tabId).style.display = 'block';
-    btn.classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  function openDashboardTab(tabId) {
+    const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+    if (targetBtn) {
+      showTab(tabId, targetBtn);
+      targetBtn.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 
   window.addEventListener('DOMContentLoaded', () => {
