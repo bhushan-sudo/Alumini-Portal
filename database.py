@@ -4,7 +4,7 @@ import os
 import secrets
 import tempfile
 import threading
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from dotenv import load_dotenv
 from auth import hash_password
 
