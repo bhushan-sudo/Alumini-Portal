@@ -13,18 +13,34 @@
 
   <div class="card">
     <div class="card-header">
-      <div style="display: flex; align-items: center; gap: 0.75rem;">
-        <h2 class="card-title">Manage Profile</h2>
+      <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+        <h2 class="card-title">Manage Smart Profile</h2>
         <span class="badge badge-{{ current_user.role }}">
           {{ current_user.role | upper }}
         </span>
+        {% if profile and profile.is_verified %}
+          <span class="badge badge-verified">✓ Verified Profile</span>
+        {% endif %}
       </div>
       <span style="font-size: 0.85rem; color: var(--text-muted);">
         Account ID: #{{ current_user.id }}
       </span>
     </div>
 
-    <form method="POST" action="/profile/save" enctype="multipart/form-data">
+    {% if current_user.role in ('alumni', 'student') %}
+      <form method="POST" action="/profile/resume-parse" enctype="multipart/form-data" style="background: var(--primary-light); border: 1px dashed var(--primary); border-radius: var(--radius); padding: 0.9rem 1rem; margin-bottom: 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+        <div>
+          <strong style="color: var(--primary); font-size: 0.92rem;">📄 Smart Auto-Fill from Resume (PDF / TXT)</strong>
+          <div style="font-size: 0.78rem; color: var(--text-muted);">Automatically extract skills, phone, LinkedIn, graduation year, and bio.</div>
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+          <input type="file" name="resume_file" accept=".pdf,.txt" class="form-control" style="width: auto; font-size: 0.82rem; padding: 0.3rem 0.5rem;" required>
+          <button type="submit" class="btn btn-primary btn-sm">Auto-Fill Profile</button>
+        </div>
+      </form>
+    {% endif %}
+
+    <form method="POST" action="/profile/save" enctype="multipart/form-data" id="profileForm">
       
       <!-- Profile Header / Avatar Section -->
       <div class="profile-banner">
@@ -70,27 +86,43 @@
       <div class="grid grid-2">
         <div class="form-group">
           <label class="form-label" for="phone">Phone / Contact Number</label>
-          <input type="tel" id="phone" name="phone" class="form-control" placeholder="+91 9876543210" value="{{ profile.phone if profile else '' }}">
+          <input type="tel" id="phone" name="phone" class="form-control" placeholder="+91 9876543210" pattern="[+\d\s()-]{7,20}" value="{{ profile.phone if profile and profile.phone else '' }}">
         </div>
 
         <div class="form-group">
           <label class="form-label" for="department">Department / Branch</label>
           <select id="department" name="department" class="form-control">
-            <option value="Computer Science & Engineering" {% if profile and profile.department == 'Computer Science & Engineering' %}selected{% endif %}>Computer Science & Engineering</option>
+            <option value="MCA" {% if profile and profile.department == 'MCA' %}selected{% endif %}>Master of Computer Applications (MCA)</option>
+            <option value="Computer Science & Engineering" {% if profile and profile.department == 'Computer Science & Engineering' %}selected{% endif %}>Computer Science &amp; Engineering</option>
             <option value="Information Technology" {% if profile and profile.department == 'Information Technology' %}selected{% endif %}>Information Technology</option>
-            <option value="Electronics & Communication" {% if profile and profile.department == 'Electronics & Communication' %}selected{% endif %}>Electronics & Communication</option>
+            <option value="Electronics & Communication" {% if profile and profile.department == 'Electronics & Communication' %}selected{% endif %}>Electronics &amp; Communication</option>
             <option value="Mechanical Engineering" {% if profile and profile.department == 'Mechanical Engineering' %}selected{% endif %}>Mechanical Engineering</option>
-            <option value="Civil Engineering" {% if profile and profile.department == 'Civil Engineering' %}selected{% endif %}>Civil Engineering</option>
-            <option value="Data Science & AI" {% if profile and profile.department == 'Data Science & AI' %}selected{% endif %}>Data Science & AI</option>
+            <option value="Management / MBA" {% if profile and profile.department == 'Management / MBA' %}selected{% endif %}>Management / MBA</option>
+            <option value="Data Science & AI" {% if profile and profile.department == 'Data Science & AI' %}selected{% endif %}>Data Science &amp; AI</option>
           </select>
+        </div>
+      </div>
+
+      <div class="grid grid-3">
+        <div class="form-group">
+          <label class="form-label" for="city">City (for Alumni Map)</label>
+          <input type="text" id="city" name="city" class="form-control" placeholder="e.g. Pune, Bengaluru, London" value="{{ profile.city if profile and profile.city else '' }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="country">Country</label>
+          <input type="text" id="country" name="country" class="form-control" placeholder="India" value="{{ profile.country if profile and profile.country else 'India' }}">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="industry">Industry / Domain</label>
+          <input type="text" id="industry" name="industry" class="form-control" placeholder="e.g. IT & Software, FinTech, Cloud" value="{{ profile.industry if profile and profile.industry else '' }}">
         </div>
       </div>
 
       <!-- ROLE-SPECIFIC FIELDS FOR ALUMNI -->
       {% if current_user.role == 'alumni' %}
-        <div style="background-color: #eff6ff; padding: 1.25rem; border-radius: var(--radius); border: 1px solid #bfdbfe; margin-bottom: 1.25rem;">
-          <h4 style="font-size: 0.95rem; font-weight: 700; color: #1e40af; margin-bottom: 0.75rem;">
-            💼 Alumni Professional Details
+        <div style="background-color: var(--primary-light); padding: 1.25rem; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 1.25rem;">
+          <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--primary); margin-bottom: 0.75rem;">
+            💼 Alumni Professional &amp; Privacy Details
           </h4>
 
           <div class="grid grid-2">
@@ -108,7 +140,7 @@
           <div class="grid grid-3">
             <div class="form-group">
               <label class="form-label" for="batch_year">Graduation Batch Year</label>
-              <input type="number" id="batch_year" name="batch_year" class="form-control" placeholder="e.g. 2022" value="{{ profile.batch_year if profile and profile.batch_year else '' }}" min="1980" max="2026">
+              <input type="number" id="batch_year" name="batch_year" class="form-control" placeholder="e.g. 2022" value="{{ profile.batch_year if profile and profile.batch_year else '' }}" min="1983" max="2030">
             </div>
 
             <div class="form-group">
@@ -121,20 +153,30 @@
               <input type="url" id="linkedin_url" name="linkedin_url" class="form-control" placeholder="https://linkedin.com/in/username" value="{{ profile.linkedin_url if profile else '' }}">
             </div>
           </div>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="privacy_level">Contact Privacy Control</label>
+            <select id="privacy_level" name="privacy_level" class="form-control">
+              <option value="public" {% if not profile or profile.privacy_level == 'public' %}selected{% endif %}>Public (Visible to verified Students, Alumni &amp; Admin)</option>
+              <option value="alumni_admin" {% if profile and profile.privacy_level == 'alumni_admin' %}selected{% endif %}>Alumni &amp; Admin Only (Hide email/phone from Students)</option>
+              <option value="mentors" {% if profile and profile.privacy_level == 'mentors' %}selected{% endif %}>Connected Mentees Only (Unlock after Request Accepted)</option>
+              <option value="private" {% if profile and profile.privacy_level == 'private' %}selected{% endif %}>Private (Only Admin can view contact details)</option>
+            </select>
+          </div>
         </div>
       {% endif %}
 
       <!-- ROLE-SPECIFIC FIELDS FOR FRESHER STUDENT -->
       {% if current_user.role == 'student' %}
-        <div style="background-color: #ecfdf5; padding: 1.25rem; border-radius: var(--radius); border: 1px solid #a7f3d0; margin-bottom: 1.25rem;">
-          <h4 style="font-size: 0.95rem; font-weight: 700; color: #065f46; margin-bottom: 0.75rem;">
-            🎓 Student Academic & Placement Details
+        <div style="background-color: var(--accent-green-light); padding: 1.25rem; border-radius: var(--radius); border: 1px solid #c2dead; margin-bottom: 1.25rem;">
+          <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--accent-green-hover); margin-bottom: 0.75rem;">
+            🎓 Student Academic &amp; Career Target Details
           </h4>
 
           <div class="grid grid-3">
             <div class="form-group">
               <label class="form-label" for="roll_number">Roll Number / USN</label>
-              <input type="text" id="roll_number" name="roll_number" class="form-control" placeholder="e.g. 1MS21CS042" value="{{ profile.roll_number if profile else '' }}">
+              <input type="text" id="roll_number" name="roll_number" class="form-control" placeholder="e.g. ASM26MCA042" value="{{ profile.roll_number if profile else '' }}">
             </div>
 
             <div class="form-group">
@@ -148,19 +190,28 @@
 
             <div class="form-group">
               <label class="form-label" for="cgpa">Current CGPA / Percentage</label>
-              <input type="text" id="cgpa" name="cgpa" class="form-control" placeholder="e.g. 8.65 / 10" value="{{ profile.cgpa if profile else '' }}">
+              <input type="text" id="cgpa" name="cgpa" class="form-control" placeholder="e.g. 8.65" value="{{ profile.cgpa if profile else '' }}">
             </div>
           </div>
 
-          <div class="grid grid-2">
+          <div class="grid grid-3">
+            <div class="form-group">
+              <label class="form-label" for="target_role">Target Role (for Skill-Gap AI)</label>
+              <select id="target_role" name="target_role" class="form-control">
+                {% for rname in ['Software Engineer', 'Full Stack Developer', 'Data Scientist / AI', 'Cloud / DevOps Engineer', 'Business / Data Analyst'] %}
+                  <option value="{{ rname }}" {% if profile and profile.target_role == rname %}selected{% endif %}>{{ rname }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
             <div class="form-group">
               <label class="form-label" for="career_interest">Career Interests / Domains</label>
-              <input type="text" id="career_interest" name="career_interest" class="form-control" placeholder="e.g. Cloud, Full Stack, AI/ML, Cyber Security" value="{{ profile.career_interest if profile else '' }}">
+              <input type="text" id="career_interest" name="career_interest" class="form-control" placeholder="e.g. Cloud, Full Stack, AI/ML" value="{{ profile.career_interest if profile else '' }}">
             </div>
 
             <div class="form-group">
               <label class="form-label" for="resume_url">Resume / Portfolio Link</label>
-              <input type="url" id="resume_url" name="resume_url" class="form-control" placeholder="https://drive.google.com/... or portfolio link" value="{{ profile.resume_url if profile else '' }}">
+              <input type="url" id="resume_url" name="resume_url" class="form-control" placeholder="https://drive.google.com/..." value="{{ profile.resume_url if profile else '' }}">
             </div>
           </div>
         </div>
@@ -207,6 +258,66 @@
 
     </form>
   </div>
+
+  {% if current_user.role in ('alumni', 'student') %}
+    <div class="card" id="timeline">
+      <div class="card-header">
+        <h2 class="card-title">📈 Visual Career &amp; Education Timeline</h2>
+      </div>
+
+      <form method="POST" action="/timeline/add" class="grid grid-3" style="margin-bottom: 1.25rem; background: var(--bg-page); padding: 1rem; border-radius: var(--radius); border: 1px solid var(--border);">
+        <input type="hidden" name="redirect_to" value="/profile">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label">Role / Degree Title</label>
+          <input type="text" name="title" class="form-control" placeholder="Software Engineer" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label">Company / Institute</label>
+          <input type="text" name="organization" class="form-control" placeholder="TCS / ASM IMCC" required>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label">Type &amp; Years</label>
+          <div style="display: flex; gap: 0.4rem;">
+            <select name="kind" class="form-control">
+              <option value="Work">Work</option>
+              <option value="Internship">Internship</option>
+              <option value="Education">Education</option>
+              <option value="Certification">Certification</option>
+            </select>
+            <input type="text" name="start_year" class="form-control" placeholder="2023" style="max-width: 75px;">
+            <input type="text" name="end_year" class="form-control" placeholder="Present" style="max-width: 85px;">
+          </div>
+        </div>
+        <div style="grid-column: 1 / -1; display: flex; gap: 0.5rem;">
+          <input type="text" name="description" class="form-control" placeholder="Key achievements, tech stack, or milestones...">
+          <button type="submit" class="btn btn-success btn-sm" style="white-space: nowrap;">+ Add Milestone</button>
+        </div>
+      </form>
+
+      {% if not timeline %}
+        <p style="color: var(--text-muted); text-align: center; padding: 1rem;">No timeline milestones added yet.</p>
+      {% else %}
+        <div>
+          {% for t in timeline %}
+            <div class="timeline-item" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem;">
+              <div>
+                <strong>{{ t.title }}</strong> &bull; <span style="color: var(--primary); font-weight: 600;">{{ t.organization }}</span>
+                <span class="badge badge-alumni" style="margin-left: 0.35rem;">{{ t.kind }}</span>
+                <div style="font-size: 0.8rem; color: var(--text-muted);">{{ t.start_year or '-' }} – {{ t.end_year or 'Present' }}</div>
+                {% if t.description %}
+                  <div style="font-size: 0.86rem; margin-top: 0.2rem;">{{ t.description }}</div>
+                {% endif %}
+              </div>
+              <form method="POST" action="/timeline/delete/{{ t.id }}">
+                <input type="hidden" name="redirect_to" value="/profile">
+                <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
 </div>
 {% endblock %}
 

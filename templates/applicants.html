@@ -37,6 +37,7 @@
               <th>Skills</th>
               <th>Application Note</th>
               <th>Resume</th>
+              <th>Status &amp; Tracking</th>
               <th>Applied Date</th>
             </tr>
           </thead>
@@ -50,7 +51,7 @@
                 <td><code>{{ app.roll_number or 'N/A' }}</code></td>
                 <td>
                   {{ app.department or 'N/A' }}<br>
-                  <span style="font-size: 0.82rem; font-weight: 600; color: #166534;">CGPA: {{ app.cgpa or 'N/A' }}</span>
+                  <span style="font-size: 0.82rem; font-weight: 600; color: var(--accent-green-hover);">CGPA: {{ app.cgpa or 'N/A' }}</span>
                 </td>
                 <td style="max-width: 160px; font-size: 0.82rem;">
                   {{ app.skills or '-' }}
@@ -67,8 +68,19 @@
                     <span style="color: var(--text-muted); font-size: 0.8rem;">Not provided</span>
                   {% endif %}
                 </td>
+                <td>
+                  <form method="POST" action="/jobs/applications/{{ app.id }}/status" style="display: flex; gap: 0.35rem; align-items: center;">
+                    <input type="hidden" name="job_id" value="{{ job.id }}">
+                    <select name="status" class="form-control" style="font-size: 0.78rem; padding: 0.25rem 0.4rem;">
+                      {% for st in ['applied', 'shortlisted', 'referred', 'interview', 'selected', 'rejected'] %}
+                        <option value="{{ st }}" {% if app.status == st %}selected{% endif %}>{{ st | title }}</option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-primary btn-sm">Update</button>
+                  </form>
+                </td>
                 <td style="font-size: 0.8rem; color: var(--text-muted);">
-                  {{ app.applied_at }}
+                  {{ (app.applied_at | string)[:16] }}
                 </td>
               </tr>
             {% endfor %}

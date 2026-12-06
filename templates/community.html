@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+
+{% block title %}Community, World Map & Leaderboard - Alumni Portal{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+  <div>
+    <h1 style="font-size: 1.75rem; font-weight: 800; color: var(--primary);">
+      🌍 ASM Global Alumni Community Hub
+    </h1>
+    <p style="color: var(--text-muted); font-size: 0.92rem;">
+      Interactive Alumni World Map, Gamification Leaderboard, Discussion Groups, Stories, Webinars &amp; Surveys.
+    </p>
+  </div>
+  <a href="/dashboard/{{ current_user.role }}" class="btn btn-secondary btn-sm">← Back to Dashboard</a>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="showTab('tab-map', this)">🗺️ Alumni World Map</button>
+  <button class="tab-btn" onclick="showTab('tab-leaderboard', this)">🏆 Badges &amp; Leaderboard</button>
+  <button class="tab-btn" onclick="showTab('tab-groups', this)">💬 Discussion Groups ({{ groups | length }})</button>
+  <button class="tab-btn" onclick="showTab('tab-stories', this)">🎙️ Stories, Webinars &amp; Talks ({{ posts | length }})</button>
+  <button class="tab-btn" onclick="showTab('tab-surveys', this)">📝 Feedback Surveys ({{ surveys | length }})</button>
+</div>
+
+<!-- TAB 1: INTERACTIVE ALUMNI WORLD MAP -->
+<div id="tab-map" class="tab-content">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">🗺️ Interactive Alumni World Map ({{ map_points | length }} Hubs)</h2>
+      <span style="font-size: 0.85rem; color: var(--text-muted);">Update your City under My Profile to appear on the map</span>
+    </div>
+
+    <div id="alumniWorldMap" style="height: 380px; width: 100%; border-radius: var(--radius); border: 1px solid var(--border); background: var(--primary-light); margin-bottom: 1.25rem;"></div>
+
+    {% if not map_points %}
+      <p style="color: var(--text-muted); text-align: center;">No alumni city locations recorded yet. Alumni can add their City in My Profile.</p>
+    {% else %}
+      <div class="grid grid-3">
+        {% for pt in map_points %}
+          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 0.9rem; background: var(--bg-page);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+              <strong style="color: var(--primary);">📍 {{ pt.city }}, {{ pt.country }}</strong>
+              <span class="badge badge-student">{{ pt.count }} Alumni</span>
+            </div>
+            <div style="font-size: 0.82rem; color: var(--text-muted);">
+              {% for person in pt.alumni[:4] %}
+                <div>&bull; <strong>{{ person.name }}</strong> ({{ person.company }}{% if person.batch %}, '{{ (person.batch | string)[-2:] }}{% endif %})</div>
+              {% endfor %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- TAB 2: GAMIFICATION BADGES & LEADERBOARD -->
+<div id="tab-leaderboard" class="tab-content" style="display: none;">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">🏆 Engagement Leaderboard &amp; Badges</h2>
+      <span style="font-size: 0.85rem; color: var(--text-muted);">Earn points via mentoring, referrals, stories, and events</span>
+    </div>
+
+    {% if not leaderboard %}
+      <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No engagement points recorded yet.</p>
+    {% else %}
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Member</th>
+              <th>Role / Company</th>
+              <th>Earned Badges</th>
+              <th>Points</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in leaderboard %}
+              <tr>
+                <td><strong>#{{ loop.index }}</strong></td>
+                <td><strong>{{ row.full_name }}</strong></td>
+                <td>
+                  <span class="badge badge-{{ row.role }}">{{ row.role }}</span>
+                  {% if row.company %}<small style="margin-left: 0.35rem; color: var(--text-muted);">{{ row.company }}</small>{% endif %}
+                </td>
+                <td>
+                  {% if row.badges %}
+                    {% for b in row.badges %}
+                      <span class="badge badge-verified" style="margin-right: 0.25rem;">🏅 {{ b }}</span>
+                    {% endfor %}
+                  {% else %}
+                    <span style="color: var(--text-muted); font-size: 0.82rem;">Member</span>
+                  {% endif %}
+                </td>
+                <td><strong style="color: var(--primary);">{{ row.points }} pts</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- TAB 3: BATCH & INTEREST DISCUSSION GROUPS -->
+<div id="tab-groups" class="tab-content" style="display: none;">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">👥 Batch &amp; Interest Groups</h2>
+      </div>
+      <form method="POST" action="/groups/create" style="margin-bottom: 1.25rem; padding: 0.9rem; background: var(--bg-page); border-radius: var(--radius); border: 1px solid var(--border);">
+        <div class="grid grid-2">
+          <div class="form-group" style="margin-bottom: 0.5rem;">
+            <label class="form-label">Group Name</label>
+            <input type="text" name="name" class="form-control" placeholder="e.g. MCA 2026 Placement Prep" required>
+          </div>
+          <div class="form-group" style="margin-bottom: 0.5rem;">
+            <label class="form-label">Category / Batch</label>
+            <div style="display: flex; gap: 0.4rem;">
+              <select name="category" class="form-control">
+                <option value="Batch">Batch</option>
+                <option value="Interest">Interest</option>
+                <option value="Placements">Placements</option>
+              </select>
+              <input type="text" name="batch_year" class="form-control" placeholder="2026" style="max-width: 80px;">
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; gap: 0.5rem;">
+          <input type="text" name="description" class="form-control" placeholder="Short group topic description...">
+          <button type="submit" class="btn btn-primary btn-sm" style="white-space: nowrap;">+ Create Group</button>
+        </div>
+      </form>
+
+      {% if not groups %}
+        <p style="color: var(--text-muted); text-align: center;">No discussion groups yet. Create the first one above!</p>
+      {% else %}
+        <div style="display: flex; flex-direction: column; gap: 0.6rem;">
+          {% for g in groups %}
+            <a href="/community?group_id={{ g.id }}#groups" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid {{ 'var(--primary)' if g.id == active_group_id else 'var(--border)' }}; background: {{ 'var(--primary-light)' if g.id == active_group_id else '#ffffff' }}; border-radius: var(--radius); text-decoration: none;">
+              <div>
+                <strong style="color: var(--text-main);">{{ g.name }}</strong>
+                <div style="font-size: 0.78rem; color: var(--text-muted);">{{ g.description or g.category }}</div>
+              </div>
+              <span class="badge badge-alumni">{{ g.category }}{% if g.batch_year %} {{ g.batch_year }}{% endif %}</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">💬 Group Discussion Thread</h2>
+      </div>
+      {% if not active_group_id %}
+        <p style="color: var(--text-muted); text-align: center; padding: 2rem;">Select or create a group to join the discussion.</p>
+      {% else %}
+        <div style="max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.65rem; margin-bottom: 1rem;">
+          {% if not group_messages %}
+            <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No messages yet in this group.</p>
+          {% else %}
+            {% for gm in group_messages %}
+              <div style="padding: 0.65rem 0.85rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-page);">
+                <div style="display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 0.2rem;">
+                  <span><strong>{{ gm.full_name }}</strong> <span class="badge badge-{{ gm.role }}">{{ gm.role }}</span></span>
+                  <span style="color: var(--text-muted);">{{ (gm.created_at | string)[:16] }}</span>
+                </div>
+                <div style="font-size: 0.9rem;">{{ gm.content }}</div>
+              </div>
+            {% endfor %}
+          {% endif %}
+        </div>
+        <form method="POST" action="/groups/{{ active_group_id }}/post" style="display: flex; gap: 0.5rem;">
+          <input type="text" name="content" class="form-control" placeholder="Write a message to the group..." required>
+          <button type="submit" class="btn btn-success btn-sm" style="white-space: nowrap;">Send</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- TAB 4: STORIES, INTERVIEWS, WEBINARS, TALKS & LEARNING RESOURCES -->
+<div id="tab-stories" class="tab-content" style="display: none;">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">✍️ Share Story, Webinar, Talk or Resource</h2>
+      </div>
+      <form method="POST" action="/community/posts/create">
+        <input type="hidden" name="redirect_to" value="/community">
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label">Category</label>
+            <select name="post_type" class="form-control">
+              <option value="story">Success Story</option>
+              <option value="interview">Interview Experience</option>
+              <option value="webinar">Webinar / Guest Lecture</option>
+              <option value="talk">Recorded Alumni Talk</option>
+              <option value="resource">Learning Resource</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Company / Topic</label>
+            <input type="text" name="company" class="form-control" placeholder="e.g. Infosys, System Design">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Title</label>
+          <input type="text" name="title" class="form-control" placeholder="How I cracked my first software role" required>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label">Recording / Webinar / Guide URL (Optional)</label>
+            <input type="url" name="resource_url" class="form-control" placeholder="https://...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Tags (Comma-separated)</label>
+            <input type="text" name="tags" class="form-control" placeholder="Python, DSA, Interview">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Details / Takeaways</label>
+          <textarea name="content" class="form-control" rows="4" required placeholder="Share rounds, preparation tips, or session agenda..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Publish Post</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">📚 Community Feed ({{ posts | length }})</h2>
+      </div>
+      {% if not posts %}
+        <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No community posts yet.</p>
+      {% else %}
+        <div style="display: flex; flex-direction: column; gap: 0.9rem; max-height: 540px; overflow-y: auto;">
+          {% for p in posts %}
+            <div style="border: 1px solid var(--border); border-left: 4px solid var(--accent-green); border-radius: var(--radius); padding: 0.9rem; background: #ffffff;">
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
+                <div>
+                  <span class="badge badge-alumni">{{ p.post_type | upper }}</span>
+                  <strong style="margin-left: 0.3rem;">{{ p.title }}</strong>
+                </div>
+                {% if p.company %}<small style="color: var(--primary); font-weight: 600;">{{ p.company }}</small>{% endif %}
+              </div>
+              <p style="font-size: 0.88rem; margin: 0.45rem 0; color: var(--text-main);">{{ p.content }}</p>
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 0.78rem; color: var(--text-muted);">
+                <span>By <strong>{{ p.author_name }}</strong> ({{ p.author_role }})</span>
+                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                  {% if p.resource_url %}
+                    <a href="{{ p.resource_url }}" target="_blank" class="btn btn-secondary btn-sm">Open Link &rarr;</a>
+                  {% endif %}
+                  <form method="POST" action="/community/report" style="display: inline-flex; gap: 0.25rem;">
+                    <input type="hidden" name="target_type" value="post">
+                    <input type="hidden" name="target_id" value="{{ p.id }}">
+                    <input type="hidden" name="reason" value="Flagged by member for admin moderation">
+                    <button type="submit" class="btn btn-danger btn-sm">Report</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- TAB 5: FEEDBACK SURVEYS -->
+<div id="tab-surveys" class="tab-content" style="display: none;">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">📝 Institutional Feedback Surveys</h2>
+    </div>
+    {% if not surveys %}
+      <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No active feedback surveys right now.</p>
+    {% else %}
+      <div class="grid grid-2">
+        {% for sv in surveys %}
+          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; background: var(--bg-page);">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 0.4rem;">
+              <strong>{{ sv.title }}</strong>
+              <span class="badge badge-student">Avg: {{ sv.avg_rating }}/5 ({{ sv.response_count }})</span>
+            </div>
+            <p style="font-size: 0.88rem; margin-bottom: 0.75rem;">{{ sv.question }}</p>
+            {% if sv.has_responded %}
+              <span class="badge badge-accepted">✓ Feedback Submitted</span>
+            {% else %}
+              <form method="POST" action="/surveys/{{ sv.id }}/respond">
+                <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+                  <select name="rating" class="form-control" style="max-width: 140px;">
+                    <option value="5">5 - Excellent</option>
+                    <option value="4">4 - Good</option>
+                    <option value="3">3 - Average</option>
+                    <option value="2">2 - Fair</option>
+                    <option value="1">1 - Needs Work</option>
+                  </select>
+                  <input type="text" name="comment" class="form-control" placeholder="Optional comments...">
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Submit Survey</button>
+              </form>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  let mapInstance = null;
+  const mapPoints = {{ map_points | tojson }};
+
+  function renderMapIfNeeded() {
+    const el = document.getElementById('alumniWorldMap');
+    if (!el) return;
+    if (typeof window.L === 'undefined') {
+      el.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--text-muted);">Interactive city hub cards are displayed below. (Map tiles load when online)</div>';
+      return;
+    }
+    if (!mapInstance) {
+      mapInstance = L.map(el).setView([20.5937, 78.9629], 3);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(mapInstance);
+      mapPoints.forEach(pt => {
+        const marker = L.circleMarker([pt.lat, pt.lng], {
+          radius: Math.min(18, 7 + pt.count * 2),
+          color: '#1e4d9b',
+          fillColor: '#5b8f38',
+          fillOpacity: 0.85,
+          weight: 2
+        }).addTo(mapInstance);
+        const list = pt.alumni.slice(0, 5).map(a => `${a.name} (${a.company})`).join('<br>');
+        marker.bindPopup(`<strong>${pt.city}, ${pt.country}</strong><br>${pt.count} Alumni<br><small>${list}</small>`);
+      });
+    } else {
+      setTimeout(() => mapInstance.invalidateSize(), 120);
+    }
+  }
+
+  function showTab(tabId, btn) {
+    document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById(tabId).style.display = 'block';
+    if (btn) btn.classList.add('active');
+    if (tabId === 'tab-map') renderMapIfNeeded();
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    renderMapIfNeeded();
+    const hash = window.location.hash;
+    const hashMap = { '#groups': 'tab-groups', '#surveys': 'tab-surveys', '#stories': 'tab-stories', '#leaderboard': 'tab-leaderboard' };
+    const mapped = hashMap[hash] || (hash && document.querySelector(hash) ? hash.substring(1) : null);
+    if (mapped) {
+      const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(mapped));
+      if (targetBtn) showTab(mapped, targetBtn);
+    }
+  });
+</script>
+{% endblock %}

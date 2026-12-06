@@ -32,8 +32,30 @@
       </div>
 
       <div class="form-group">
-        <label class="form-label" for="email">Institutional / Personal Email</label>
-        <input type="email" id="email" name="email" class="form-control" value="{{ prefill_email or '' }}" placeholder="alex@portal.edu" maxlength="150" required>
+        <label class="form-label" for="email">
+          {% if role == 'student' %}
+            ASM Student Email (@asmedu.org)
+          {% else %}
+            Alumni Gmail Address (@gmail.com)
+          {% endif %}
+        </label>
+        <input
+          type="email"
+          id="email"
+          name="email"
+          class="form-control"
+          value="{{ prefill_email or '' }}"
+          placeholder="{% if role == 'student' %}mca2026.studentname@asmedu.org{% else %}rahul2024@gmail.com{% endif %}"
+          maxlength="150"
+          required
+        >
+        <div class="form-help">
+          {% if role == 'student' %}
+            Format: <code>mca2026.studentname@asmedu.org</code> (ASM students only).
+          {% else %}
+            Format: Start with name, include at least one number, ending with <code>@gmail.com</code> (e.g. <code>rahul2024@gmail.com</code>).
+          {% endif %}
+        </div>
       </div>
 
       <div class="form-group">
@@ -69,6 +91,7 @@
 <script>
   document.addEventListener("DOMContentLoaded", () => {
     window.attachRegistrationValidation({
+      role: {{ role | tojson }},
       formId: "registerForm",
       nameId: "full_name",
       emailId: "email",

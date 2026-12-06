@@ -3,146 +3,98 @@
 {% block title %}Alumni Panel - Alumni Tracking & Networking Portal{% endblock %}
 
 {% block content %}
-<div style="margin-bottom: 1.5rem;">
-  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
-    <div>
-      <h1 style="font-size: 1.8rem; font-weight: 800; color: #1e40af;">
-        💼 Placed Student [Alumni] Portal
-      </h1>
-      <p style="color: var(--text-muted); font-size: 0.92rem;">
-        Welcome back, {{ current_user.full_name }}! Post career openings, mentor junior students, and participate in alumni events.
-      </p>
-    </div>
-    <div style="display: flex; gap: 0.5rem;">
-      <a href="/profile" class="btn btn-secondary btn-sm">Edit My Profile</a>
-    </div>
+<div style="margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+  <div>
+    <h1 style="font-size: 1.7rem; font-weight: 800; color: var(--primary);">
+      💼 Placed Alumni Networking &amp; Mentorship Hub
+    </h1>
+    <p style="color: var(--text-muted); font-size: 0.9rem;">
+      Welcome, {{ current_user.full_name }}!
+      {% if profile and profile.is_verified %}<span class="badge badge-verified">✓ Verified Alumni</span>{% endif %}
+    </p>
+  </div>
+  <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+    <a href="/community" class="btn btn-success btn-sm">🌍 World Map &amp; Leaderboard</a>
+    <a href="/profile" class="btn btn-secondary btn-sm">Edit Smart Profile &amp; Privacy</a>
   </div>
 </div>
 
-<!-- Profile Reminder if incomplete -->
-{% if not profile or not profile.company %}
+<!-- Profile Reminder & Concise Alert Bar (No duplicate content) -->
+{% if not profile or not profile.company or not profile.city %}
   <div class="alert alert-warning">
-    <span>⚠️ <strong>Incomplete Profile:</strong> You haven't added your current company or designation yet. <a href="/profile"><strong>Click here to complete your profile &rarr;</strong></a></span>
+    <span>⚠️ <strong>Keep your tracking data fresh:</strong> Add your current company, designation, and city for the Alumni Map. <a href="/profile"><strong>Update Smart Profile &rarr;</strong></a></span>
+  </div>
+{% endif %}
+
+{% if pending_requests or resume_reviews | selectattr('status', 'equalto', 'pending') | list %}
+  <div class="alert alert-info" style="flex-wrap: wrap; gap: 0.65rem;">
+    <span>
+      {% if pending_requests %}📩 <strong>{{ pending_requests | length }}</strong> pending message request(s){% endif %}
+      {% set pending_rr = resume_reviews | selectattr('status', 'equalto', 'pending') | list %}
+      {% if pending_rr %} &bull; 📄 <strong>{{ pending_rr | length }}</strong> resume review request(s){% endif %}
+    </span>
+    <div style="display: flex; gap: 0.4rem;">
+      {% if pending_requests %}<button type="button" class="btn btn-primary btn-sm" onclick="openDashboardTab('tab-network')">Review Requests</button>{% endif %}
+      {% if pending_rr %}<button type="button" class="btn btn-secondary btn-sm" onclick="openDashboardTab('tab-mentorship')">Review Resumes</button>{% endif %}
+    </div>
   </div>
 {% endif %}
 
 <!-- Quick Stats -->
 <div class="grid grid-4" style="margin-bottom: 1.5rem;">
   <div class="stat-box">
-    <div>
-      <div class="stat-value" style="color: #1e40af;">{{ my_posted_jobs | length }}</div>
-      <div class="stat-label">Jobs Posted by You</div>
-    </div>
-    <div style="font-size: 1.8rem;">💼</div>
+    <div><div class="stat-value" style="color: var(--primary);">{{ my_posted_jobs | length }}</div><div class="stat-label">Jobs &amp; Referrals</div></div>
+    <div style="font-size: 1.7rem;">💼</div>
   </div>
   <div class="stat-box">
-    <div>
-      <div class="stat-value" style="color: #059669;">{{ events | length }}</div>
-      <div class="stat-label">Upcoming Events</div>
-    </div>
-    <div style="font-size: 1.8rem;">📅</div>
+    <div><div class="stat-value" style="color: var(--accent-green);">{{ my_slots | length }}</div><div class="stat-label">Mentorship Slots</div></div>
+    <div style="font-size: 1.7rem;">🗓️</div>
   </div>
   <div class="stat-box">
-    <div>
-      <div class="stat-value" style="color: #d97706;">{{ active_connections | length }}</div>
-      <div class="stat-label">Active Connections</div>
-    </div>
-    <div style="font-size: 1.8rem;">🤝</div>
+    <div><div class="stat-value" style="color: var(--primary);">{{ active_connections | length }}</div><div class="stat-label">Active Connections</div></div>
+    <div style="font-size: 1.7rem;">🤝</div>
   </div>
   <div class="stat-box">
-    <div>
-      <div class="stat-value" style="color: #6b21a8;" data-notification-count="{{ current_user.id }}">{{ notifications | length }}</div>
-      <div class="stat-label">Unread Notifications</div>
-    </div>
-    <div style="font-size: 1.8rem;">🔔</div>
+    <div><div class="stat-value" style="color: var(--accent-green);" data-notification-count="{{ current_user.id }}">{{ notifications | length }}</div><div class="stat-label">Unread Notices</div></div>
+    <div style="font-size: 1.7rem;">🔔</div>
   </div>
-</div>
-
-<!-- Live Notifications & Alerts Panel (Visible on Alumni Dashboard) -->
-<div class="card" style="margin-bottom: 1.5rem; border-left: 4px solid #1e40af;">
-  <div class="card-header" style="margin-bottom: 0.75rem; padding-bottom: 0.65rem;">
-    <h2 class="card-title">
-      🔔 Alumni Notifications
-      <span class="badge badge-alumni" style="margin-left: 0.35rem;">
-        <span data-notification-count="{{ current_user.id }}">{{ notifications | length }}</span> Unread
-      </span>
-    </h2>
-    <div style="display: flex; gap: 0.5rem; align-items: center;">
-      {% if notifications %}
-        <button type="button" class="btn btn-secondary btn-sm" data-toggle-read-notifications>Show Read</button>
-      {% endif %}
-      <button type="button" class="btn btn-secondary btn-sm" onclick="openDashboardTab('tab-notices')">View All Notices</button>
-    </div>
-  </div>
-
-  {% if pending_requests %}
-    <div class="alert alert-info" style="margin-bottom: 0.85rem; justify-content: space-between; align-items: center;">
-      <span>📩 You have <strong>{{ pending_requests | length }}</strong> pending message request(s) waiting for your response.</span>
-      <button type="button" class="btn btn-primary btn-sm" onclick="openDashboardTab('tab-network')">Review Requests &rarr;</button>
-    </div>
-  {% endif %}
-
-  {% if not notifications %}
-    <p style="color: var(--text-muted); font-size: 0.9rem;">No notifications posted by HOD / Administration yet.</p>
-  {% else %}
-    <div class="notification-list" data-user-id="{{ current_user.id }}" style="display: flex; flex-direction: column; gap: 0.65rem;">
-      {% for n in notifications %}
-        <div data-notification-id="{{ n.id }}" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-left: 4px solid #1e40af; border-radius: var(--radius); background: #f8fafc;">
-          <div>
-            <div style="font-weight: 700; color: #1e3a8a; font-size: 0.96rem;">{{ n.title }}</div>
-            <div style="font-size: 0.86rem; color: #334155; margin: 0.2rem 0;">{{ n.content }}</div>
-            <div style="font-size: 0.75rem; color: var(--text-muted);">
-              From <strong>{{ n.sender_name or 'HOD Admin' }}</strong> &bull; {{ (n.created_at | string)[:10] if n.created_at else '' }}
-            </div>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read style="white-space: nowrap;">Mark as read</button>
-        </div>
-      {% endfor %}
-      <p data-notification-empty hidden style="color: var(--text-muted); font-size: 0.88rem; margin: 0;">
-        ✅ You're all caught up! No unread notifications. Click <strong>Show Read</strong> above to view past notices.
-      </p>
-    </div>
-  {% endif %}
 </div>
 
 <!-- Navigation Tabs -->
 <div class="tabs">
-  <button class="tab-btn active" onclick="showTab('tab-jobs', this)">💼 Post Jobs &amp; Opportunities</button>
-  <button class="tab-btn" onclick="showTab('tab-events', this)">📅 College Events ({{ events | length }})</button>
+  <button class="tab-btn active" onclick="showTab('tab-jobs', this)">💼 Jobs &amp; Referrals</button>
+  <button class="tab-btn" onclick="showTab('tab-mentorship', this)">🗓️ Mentorship, Resumes &amp; Timeline</button>
+  <button class="tab-btn" onclick="showTab('tab-stories', this)">🎙️ Webinars &amp; Stories</button>
+  <button class="tab-btn" onclick="showTab('tab-events', this)">📅 Events &amp; QR Pass ({{ events | length }})</button>
   <button class="tab-btn" onclick="showTab('tab-notices', this)">🔔 Notifications (<span data-notification-count="{{ current_user.id }}">{{ notifications | length }}</span>)</button>
   <button class="tab-btn" onclick="showTab('tab-network', this)">
-    🤝 Network &amp; Message Requests
-    {% if pending_requests %}
-      <span class="badge badge-pending" style="font-size: 0.7rem; margin-left: 0.25rem;">{{ pending_requests | length }}</span>
-    {% endif %}
+    🤝 Network &amp; Chat
+    {% if pending_requests %}<span class="badge badge-pending">{{ pending_requests | length }}</span>{% endif %}
   </button>
 </div>
 
-<!-- TAB 1: POST JOBS & OPPORTUNITIES -->
+<!-- TAB 1: POST JOBS & REFER A STUDENT -->
 <div id="tab-jobs" class="tab-content">
   <div class="grid grid-2">
-    <!-- Post Job Form -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">📢 Share Job or Internship for Freshers</h2>
+        <h2 class="card-title">📢 Post Job / Refer a Student</h2>
       </div>
       <form method="POST" action="/jobs/create">
         <div class="form-group">
           <label class="form-label" for="job_title">Job Title / Role</label>
-          <input type="text" id="job_title" name="title" class="form-control" placeholder="Software Engineer Intern / Full Time" required>
+          <input type="text" id="job_title" name="title" class="form-control" placeholder="Software Engineer / Intern" required>
         </div>
-
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="company_name">Company Name</label>
-            <input type="text" id="company_name" name="company" class="form-control" value="{{ profile.company if profile and profile.company else '' }}" placeholder="e.g. Amazon, TCS, Startup" required>
+            <label class="form-label" for="company_name">Company</label>
+            <input type="text" id="company_name" name="company" class="form-control" value="{{ profile.company if profile and profile.company else '' }}" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="location">Location / Work Mode</label>
-            <input type="text" id="location" name="location" class="form-control" placeholder="Bangalore, Hyderabad, or Remote" required>
+            <label class="form-label" for="location">Location</label>
+            <input type="text" id="location" name="location" class="form-control" placeholder="Pune / Bengaluru / Remote" required>
           </div>
         </div>
-
         <div class="grid grid-2">
           <div class="form-group">
             <label class="form-label" for="job_type">Job Type</label>
@@ -154,54 +106,64 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="salary_range">Package / Stipend</label>
-            <input type="text" id="salary_range" name="salary_range" class="form-control" placeholder="e.g. ₹6 - 10 LPA or ₹25k/month">
+            <input type="text" id="salary_range" name="salary_range" class="form-control" placeholder="e.g. 6 - 10 LPA">
           </div>
         </div>
-
-        <div class="form-group">
-          <label class="form-label" for="apply_link">Direct Apply Link or Referral Email</label>
-          <input type="text" id="apply_link" name="apply_link" class="form-control" placeholder="https://careers.company.com/job/123 or email to refer">
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="referred_student_id">Refer a Student (Optional)</label>
+            <select id="referred_student_id" name="referred_student_id" class="form-control">
+              <option value="">Open to all students</option>
+              {% for s in student_list %}
+                <option value="{{ s.user_id }}">{{ s.full_name }} ({{ s.roll_number or s.email }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="apply_link">Apply / Referral URL</label>
+            <input type="text" id="apply_link" name="apply_link" class="form-control" placeholder="https://...">
+          </div>
         </div>
-
-        <div class="form-group">
-          <label class="form-label" for="description">Job Description</label>
-          <textarea id="description" name="description" class="form-control" placeholder="Describe key responsibilities and role summary..." required></textarea>
+        <div class="form-group" style="display: flex; align-items: center; gap: 0.5rem;">
+          <input type="checkbox" id="is_referral" name="is_referral" value="1">
+          <label for="is_referral" style="font-size: 0.88rem; font-weight: 600;">Mark as Alumni Referral Opportunity</label>
         </div>
-
         <div class="form-group">
-          <label class="form-label" for="requirements">Candidate Eligibility &amp; Required Skills</label>
-          <textarea id="requirements" name="requirements" class="form-control" placeholder="Skills: Python, DSA, Good communication, 2026 graduates..."></textarea>
+          <label class="form-label" for="description">Description</label>
+          <textarea id="description" name="description" class="form-control" required></textarea>
         </div>
-
-        <button type="submit" class="btn btn-primary btn-block">Publish Job Opportunity</button>
+        <div class="form-group">
+          <label class="form-label" for="requirements">Eligibility &amp; Skills</label>
+          <textarea id="requirements" name="requirements" class="form-control" placeholder="Python, SQL, DSA..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Publish Job / Referral</button>
       </form>
     </div>
 
-    <!-- Jobs Posted by this Alumni & Recent Jobs -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Jobs Posted By You ({{ my_posted_jobs | length }})</h2>
+        <h2 class="card-title">Jobs &amp; Referrals Posted By You ({{ my_posted_jobs | length }})</h2>
       </div>
-
       {% if not my_posted_jobs %}
-        <p style="color: var(--text-muted); text-align: center; padding: 2rem;">
-          You haven't posted any jobs yet. Use the form to share referrals and job drives!
-        </p>
+        <p style="color: var(--text-muted); text-align: center; padding: 2rem;">You haven't posted any jobs yet.</p>
       {% else %}
-        <div style="display: flex; flex-direction: column; gap: 1rem; max-height: 520px; overflow-y: auto;">
+        <div style="display: flex; flex-direction: column; gap: 1rem; max-height: 540px; overflow-y: auto;">
           {% for j in my_posted_jobs %}
             <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; background: #ffffff;">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.25rem;">
-                <h4 style="font-size: 1.05rem; font-weight: 700;">{{ j.title }}</h4>
-                <span class="badge badge-alumni">{{ j.job_type }}</span>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+                <h4>{{ j.title }}</h4>
+                <div>
+                  {% if j.is_referral %}<span class="badge badge-verified">Referral</span>{% endif %}
+                  <span class="badge badge-alumni">{{ j.job_type }}</span>
+                </div>
               </div>
-              <div style="font-size: 0.88rem; font-weight: 600; color: #1e40af; margin-bottom: 0.4rem;">
-                🏢 {{ j.company }} &bull; 📍 {{ j.location }} &bull; 💰 {{ j.salary_range or 'Competitive' }}
+              <div style="font-size: 0.85rem; font-weight: 600; color: var(--primary); margin: 0.25rem 0;">
+                🏢 {{ j.company }} &bull; 📍 {{ j.location }}
               </div>
-              <p style="font-size: 0.85rem; color: #475569; margin-bottom: 0.5rem;">{{ j.description }}</p>
-              <div style="font-size: 0.82rem; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center;">
+              <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem;">{{ j.description }}</p>
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem;">
                 <span>👥 Applicants: <strong>{{ j.total_applicants }}</strong></span>
-                <a href="/jobs/{{ j.id }}/applicants" class="btn btn-secondary btn-sm">Review Student Applicants</a>
+                <a href="/jobs/{{ j.id }}/applicants" class="btn btn-secondary btn-sm">Review &amp; Track Applicants</a>
               </div>
             </div>
           {% endfor %}
@@ -211,48 +173,197 @@
   </div>
 </div>
 
-<!-- TAB 2: COLLEGE EVENTS & JOINING -->
-<div id="tab-events" class="tab-content" style="display: none;">
-  <div class="card">
-    <div class="card-header">
-      <h2 class="card-title">Institutional &amp; Alumni Events ({{ events | length }})</h2>
-      <span style="font-size: 0.85rem; color: var(--text-muted);">Organized by College Administration / HOD</span>
+<!-- TAB 2: MENTORSHIP SLOTS, RESUME REVIEWS & CAREER TIMELINE -->
+<div id="tab-mentorship" class="tab-content" style="display: none;">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">🗓️ Offer Mentorship Slots</h2>
+      </div>
+      <form method="POST" action="/mentorship/slots/create" style="margin-bottom: 1.25rem;">
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label">Date</label>
+            <input type="date" name="slot_date" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Time Window</label>
+            <input type="text" name="slot_time" class="form-control" placeholder="Saturday 5:00 PM" required>
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label">Topic</label>
+            <input type="text" name="topic" class="form-control" placeholder="Mock Interview / Resume Tips" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mode / Meet Link</label>
+            <input type="text" name="meeting_link" class="form-control" placeholder="Google Meet / Zoom URL">
+          </div>
+        </div>
+        <button type="submit" class="btn btn-success btn-block">Publish Mentorship Slot</button>
+      </form>
+
+      <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem;">Your Slots ({{ my_slots | length }})</h3>
+      {% if not my_slots %}
+        <p style="font-size: 0.85rem; color: var(--text-muted);">No mentorship slots created yet.</p>
+      {% else %}
+        {% for sl in my_slots %}
+          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 0.7rem; margin-bottom: 0.5rem; background: var(--bg-page);">
+            <div style="display: flex; justify-content: space-between;">
+              <strong>{{ sl.topic }}</strong>
+              <span class="badge badge-{{ 'accepted' if sl.status == 'booked' else 'pending' }}">{{ sl.status | title }}</span>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">{{ sl.slot_date }} at {{ sl.slot_time }}</div>
+            {% if sl.booked_by_name %}
+              <div style="font-size: 0.82rem; color: var(--primary); margin-top: 0.25rem;">Booked by <strong>{{ sl.booked_by_name }}</strong>{% if sl.booking_note %}: "{{ sl.booking_note }}"{% endif %}</div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      {% endif %}
     </div>
 
-    {% if not events %}
-      <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No upcoming events scheduled at this moment.</p>
-    {% else %}
-      <div class="grid grid-2">
-        {% for ev in events %}
-          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between;">
-            <div>
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.4rem;">
-                <h3 style="font-size: 1.1rem; font-weight: 700; color: #1e3a8a;">{{ ev.title }}</h3>
-                <span class="badge badge-alumni">{{ ev.category }}</span>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">📄 Student Resume Review Requests ({{ resume_reviews | length }})</h2>
+      </div>
+      {% if not resume_reviews %}
+        <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No resume review requests yet.</p>
+      {% else %}
+        <div style="display: flex; flex-direction: column; gap: 0.85rem;">
+          {% for rr in resume_reviews %}
+            <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 0.85rem; background: var(--bg-page);">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 0.3rem;">
+                <strong>{{ rr.student_name }}</strong>
+                <span class="badge badge-{{ 'accepted' if rr.status == 'reviewed' else 'pending' }}">{{ rr.status | title }}</span>
               </div>
-              <p style="font-size: 0.9rem; color: #334155; margin-bottom: 0.75rem;">{{ ev.description }}</p>
-              <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.6;">
-                <div>📅 <strong>Date:</strong> {{ ev.event_date }}</div>
-                <div>⏰ <strong>Time:</strong> {{ ev.event_time }}</div>
-                <div>📍 <strong>Venue:</strong> {{ ev.venue }}</div>
-                <div>👥 <strong>Attending:</strong> {{ ev.total_attendees }} Participants</div>
+              <div style="font-size: 0.82rem; margin-bottom: 0.35rem;">
+                Target: <strong>{{ rr.target_role or 'Software Role' }}</strong> &bull; <a href="{{ rr.resume_url }}" target="_blank">Open Resume &rarr;</a>
               </div>
-            </div>
-
-            <div>
-              {% if ev.has_joined %}
-                <button class="btn btn-success btn-block" disabled style="opacity: 0.9;">
-                  ✅ You are Attending this Event
-                </button>
+              {% if rr.notes %}<div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.45rem;">"{{ rr.notes }}"</div>{% endif %}
+              {% if rr.status == 'reviewed' %}
+                <div style="font-size: 0.84rem; background: #ffffff; padding: 0.5rem; border-radius: var(--radius); border: 1px solid var(--border);"><strong>Your Feedback:</strong> {{ rr.feedback }}</div>
               {% else %}
-                <form method="POST" action="/events/join">
-                  <input type="hidden" name="event_id" value="{{ ev.id }}">
-                  <button type="submit" class="btn btn-primary btn-block">
-                    🎟️ Join Event
-                  </button>
+                <form method="POST" action="/resume-reviews/{{ rr.id }}/feedback" style="display: flex; gap: 0.4rem;">
+                  <input type="text" name="feedback" class="form-control" placeholder="Write constructive feedback..." required>
+                  <button type="submit" class="btn btn-primary btn-sm">Send</button>
                 </form>
               {% endif %}
             </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+
+      <div style="margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem;">
+          <h3 style="font-size: 0.95rem; font-weight: 700;">📈 Career Timeline ({{ timeline | length }})</h3>
+          <a href="/profile#timeline" class="btn btn-secondary btn-sm">Manage Timeline</a>
+        </div>
+        {% for t in timeline[:3] %}
+          <div class="timeline-item">
+            <strong>{{ t.title }}</strong> at {{ t.organization }} <small style="color: var(--text-muted);">({{ t.start_year }}–{{ t.end_year }})</small>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 3: HOST WEBINARS & SHARE STORIES -->
+<div id="tab-stories" class="tab-content" style="display: none;">
+  <div class="card" style="max-width: 760px;">
+    <div class="card-header">
+      <h2 class="card-title">🎙️ Host Webinar / Share Interview Experience &amp; Success Story</h2>
+      <a href="/community#stories" class="btn btn-secondary btn-sm">View Community Feed &rarr;</a>
+    </div>
+    <form method="POST" action="/community/posts/create">
+      <input type="hidden" name="redirect_to" value="/dashboard/alumni">
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label">Type</label>
+          <select name="post_type" class="form-control">
+            <option value="webinar">Host Webinar / Guest Lecture</option>
+            <option value="interview">Interview Experience</option>
+            <option value="story">Success Story</option>
+            <option value="talk">Recorded Alumni Talk</option>
+            <option value="resource">Learning Resource</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Company / Topic</label>
+          <input type="text" name="company" class="form-control" value="{{ profile.company if profile and profile.company else '' }}">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Title</label>
+        <input type="text" name="title" class="form-control" placeholder="Cracking Product Interviews / Cloud Architecture Talk" required>
+      </div>
+      <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label">Webinar / Recording Link (Optional)</label>
+          <input type="url" name="resource_url" class="form-control" placeholder="https://...">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Date (for Webinars)</label>
+          <input type="date" name="event_date" class="form-control">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Content / Key Takeaways</label>
+        <textarea name="content" class="form-control" rows="4" required></textarea>
+      </div>
+      <button type="submit" class="btn btn-primary">Publish to Portal</button>
+    </form>
+  </div>
+</div>
+
+<!-- TAB 4: COLLEGE EVENTS, ALUMNI EVENT ID & QR CHECK-IN -->
+<div id="tab-events" class="tab-content" style="display: none;">
+  <div class="card">
+    <div class="card-header">
+      <h2 class="card-title">Institutional Reunions &amp; Events ({{ events | length }})</h2>
+      <span style="font-size: 0.85rem; color: var(--text-muted);">RSVP for your Alumni Event ID (Online) or QR Check-in Pass (Offline)</span>
+    </div>
+
+    {% if not events %}
+      <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No upcoming events scheduled.</p>
+    {% else %}
+      <div class="grid grid-2">
+        {% for ev in events %}
+          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 1.15rem; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem;">
+                <h3 style="font-size: 1.08rem; font-weight: 700; color: var(--primary);">{{ ev.title }}</h3>
+                <span class="badge badge-alumni">{{ ev.event_mode }} &bull; {{ ev.category }}</span>
+              </div>
+              <p style="font-size: 0.88rem; margin: 0.45rem 0;">{{ ev.description }}</p>
+              <div style="font-size: 0.83rem; color: var(--text-muted); line-height: 1.6;">
+                <div>📅 {{ ev.event_date }} &bull; ⏰ {{ ev.event_time }}</div>
+                <div>📍 {{ ev.venue }} &bull; 👥 {{ ev.total_attendees }} Attending</div>
+                <div>🔑 Alumni Event ID: <code>{{ ev.alumni_event_code }}</code></div>
+              </div>
+            </div>
+
+            {% if ev.has_joined %}
+              <div style="background: var(--accent-green-light); border: 1px solid #c2dead; border-radius: var(--radius); padding: 0.75rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                <div>
+                  <strong style="color: var(--accent-green-hover);">✅ RSVP Confirmed</strong>
+                  <div style="font-size: 0.8rem;">Pass Code: <code>{{ ev.my_checkin_code }}</code></div>
+                  <div style="font-size: 0.78rem;">Attendance: <strong>{{ ev.my_attendance_status | title }}</strong></div>
+                </div>
+                {% if ev.event_mode == 'Offline' and ev.my_qr_uri %}
+                  <div class="qr-box">
+                    <img src="{{ ev.my_qr_uri }}" alt="Alumni QR Pass">
+                    <small style="font-size: 0.7rem;">Show QR at Gate</small>
+                  </div>
+                {% endif %}
+              </div>
+            {% else %}
+              <form method="POST" action="/events/join">
+                <input type="hidden" name="event_id" value="{{ ev.id }}">
+                <button type="submit" class="btn btn-primary btn-block">🎟️ RSVP &amp; Get Alumni Pass</button>
+              </form>
+            {% endif %}
           </div>
         {% endfor %}
       </div>
@@ -260,259 +371,155 @@
   </div>
 </div>
 
-<!-- TAB 3: NOTIFICATIONS FROM ADMIN -->
+<!-- TAB 5: NOTIFICATIONS FROM ADMIN (Single Clean List) -->
 <div id="tab-notices" class="tab-content" style="display: none;">
   <div class="card">
     <div class="card-header">
-      <h2 class="card-title">Official Announcements &amp; Notifications</h2>
+      <h2 class="card-title">🔔 Official Announcements &amp; Notifications</h2>
       {% if notifications %}
         <button type="button" class="btn btn-secondary btn-sm" data-toggle-read-notifications>Show Read</button>
       {% endif %}
     </div>
-
     {% if not notifications %}
       <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No active notifications.</p>
     {% else %}
-      <div class="notification-list" data-user-id="{{ current_user.id }}" style="display: flex; flex-direction: column; gap: 1rem;">
+      <div class="notification-list" data-user-id="{{ current_user.id }}" style="display: flex; flex-direction: column; gap: 0.85rem;">
         {% for n in notifications %}
-          <div data-notification-id="{{ n.id }}" style="border-left: 4px solid #1e40af; background: #f8fafc; padding: 1rem; border-radius: 0 var(--radius) var(--radius) 0; border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-              <strong style="font-size: 1.05rem; color: #1e3a8a;">{{ n.title }}</strong>
-              <small style="color: var(--text-muted);">{{ n.created_at }}</small>
+          <div data-notification-id="{{ n.id }}" style="border-left: 4px solid var(--primary); background: var(--bg-page); padding: 1rem; border-radius: 0 var(--radius) var(--radius) 0; border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
+              <strong style="font-size: 1.02rem; color: var(--primary);">{{ n.title }}</strong>
+              <small style="color: var(--text-muted);">{{ (n.created_at | string)[:16] }}</small>
             </div>
-            <p style="font-size: 0.92rem; color: #334155; margin-bottom: 0.4rem;">{{ n.content }}</p>
-            <div style="font-size: 0.78rem; color: var(--text-muted);">
-              From: <strong>{{ n.sender_name or 'HOD Admin' }}</strong>
+            <p style="font-size: 0.9rem; margin-bottom: 0.35rem;">{{ n.content }}</p>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <small style="color: var(--text-muted);">From: <strong>{{ n.sender_name or 'HOD Admin' }}</strong></small>
+              <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read>Mark as read</button>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read style="margin-top: 0.75rem;">Mark as read</button>
           </div>
         {% endfor %}
         <p data-notification-empty hidden style="color: var(--text-muted); text-align: center; padding: 1.5rem;">
-          ✅ All notifications marked as read.
+          ✅ All notifications marked as read. Click <strong>Show Read</strong> above to view them again.
         </p>
       </div>
     {% endif %}
   </div>
 </div>
 
-<!-- TAB 4: NETWORKING & MESSAGE REQUESTS -->
+<!-- TAB 6: NETWORKING & MESSAGE REQUESTS -->
 <div id="tab-network" class="tab-content" style="display: none;">
   <div class="grid grid-2">
-
-    <!-- Active Connections (Direct Chat Unlocked) -->
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">💬 Active Connections ({{ active_connections | length }})</h2>
       </div>
-
       {% if not active_connections %}
-        <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">
-          No active connections. Once a message request is confirmed and accepted, you can chat directly.
-        </p>
+        <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No active connections yet.</p>
       {% else %}
         <div style="display: flex; flex-direction: column; gap: 0.75rem;">
           {% for conn in active_connections %}
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: #ffffff;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: #ffffff; gap: 0.5rem;">
               <div style="display: flex; align-items: center; gap: 0.65rem;">
-                {% if conn.avatar_url %}
-                  <img src="{{ conn.avatar_url }}" alt="avatar" class="user-avatar-sm">
-                {% else %}
-                  <span class="user-avatar-sm">{{ (conn.full_name[:1] | upper) if conn.full_name else '?' }}</span>
-                {% endif %}
+                <span class="user-avatar-sm">{{ (conn.full_name[:1] | upper) if conn.full_name else '?' }}</span>
                 <div>
-                  <strong>{{ conn.full_name }}</strong>
-                  <span class="badge badge-{{ conn.role }}" style="margin-left: 0.25rem;">{{ conn.role }}</span>
+                  <strong>{{ conn.full_name }}</strong> <span class="badge badge-{{ conn.role }}">{{ conn.role }}</span>
                   <div style="font-size: 0.78rem; color: var(--text-muted);">
-                    {{ conn.roll_number or conn.designation or conn.email }}
-                  </div>
-                  <div style="font-size: 0.78rem; color: #334155; margin-top: 0.2rem;">
-                    {% if conn.last_message %}
-                      {% if conn.last_sender_id == conn.peer_id %}
-                        <span class="badge badge-accepted" style="font-size: 0.68rem;">Reply</span>
-                      {% else %}
-                        <span>You:</span>
-                      {% endif %}
-                      {{ conn.last_message[:55] }}{% if conn.last_message | length > 55 %}...{% endif %}
-                    {% else %}
-                      <span style="color: var(--text-muted);">No messages yet — open chat to say hello</span>
-                    {% endif %}
+                    {{ conn.last_message[:50] if conn.last_message else (conn.roll_number or conn.email) }}
                   </div>
                 </div>
               </div>
-              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Open Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
+              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
             </div>
           {% endfor %}
         </div>
       {% endif %}
 
-      <!-- Pending Received Message Requests -->
       <div style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
-        <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">
-          📩 Pending Received Requests ({{ pending_requests | length }})
-        </h3>
-        
+        <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">📩 Pending Received Requests ({{ pending_requests | length }})</h3>
         {% if not pending_requests %}
-          <p style="color: var(--text-muted); font-size: 0.88rem;">No pending incoming requests.</p>
+          <p style="color: var(--text-muted); font-size: 0.88rem;">No incoming requests.</p>
         {% else %}
-          <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-            {% for req in pending_requests %}
-              <div style="border: 1px solid #fed7aa; background-color: #fffaf0; border-radius: var(--radius); padding: 0.85rem;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-                  <div>
-                    <strong>{{ req.sender_name }}</strong>
-                    <span class="badge badge-{{ req.sender_role }}" style="margin-left: 0.25rem;">{{ req.sender_role }}</span>
-                  </div>
-                  <small style="color: var(--text-muted);">{{ req.created_at[:10] if req.created_at else '' }}</small>
-                </div>
-                {% if req.initial_message %}
-                  <p style="font-size: 0.85rem; background: #ffffff; padding: 0.4rem 0.6rem; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 0.5rem;">
-                    "{{ req.initial_message }}"
-                  </p>
-                {% endif %}
-                <div style="display: flex; gap: 0.5rem;">
-                  <form method="POST" action="/requests/respond" style="flex: 1;">
-                    <input type="hidden" name="request_id" value="{{ req.id }}">
-                    <input type="hidden" name="status" value="accepted">
-                    <button type="submit" class="btn btn-success btn-sm btn-block">Accept</button>
-                  </form>
-                  <form method="POST" action="/requests/respond" style="flex: 1;">
-                    <input type="hidden" name="request_id" value="{{ req.id }}">
-                    <input type="hidden" name="status" value="rejected">
-                    <button type="submit" class="btn btn-danger btn-sm btn-block">Decline</button>
-                  </form>
-                </div>
+          {% for req in pending_requests %}
+            <div style="border: 1px solid #fed7aa; background-color: #fffaf0; border-radius: var(--radius); padding: 0.85rem; margin-bottom: 0.65rem;">
+              <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+                <span><strong>{{ req.sender_name }}</strong> <span class="badge badge-{{ req.sender_role }}">{{ req.sender_role }}</span></span>
+                <small style="color: var(--text-muted);">{{ (req.created_at | string)[:10] }}</small>
               </div>
-            {% endfor %}
-          </div>
+              {% if req.initial_message %}<p style="font-size: 0.85rem; margin-bottom: 0.5rem;">"{{ req.initial_message }}"</p>{% endif %}
+              <div style="display: flex; gap: 0.5rem;">
+                <form method="POST" action="/requests/respond" style="flex: 1;"><input type="hidden" name="request_id" value="{{ req.id }}"><input type="hidden" name="status" value="accepted"><button type="submit" class="btn btn-success btn-sm btn-block">Accept</button></form>
+                <form method="POST" action="/requests/respond" style="flex: 1;"><input type="hidden" name="request_id" value="{{ req.id }}"><input type="hidden" name="status" value="rejected"><button type="submit" class="btn btn-danger btn-sm btn-block">Decline</button></form>
+              </div>
+            </div>
+          {% endfor %}
         {% endif %}
       </div>
 
-      <!-- Sent Requests History -->
-      <div style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
-        <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">
-          📤 Sent Requests ({{ sent_requests | length }})
-        </h3>
-        {% if not sent_requests %}
-          <p style="color: var(--text-muted); font-size: 0.88rem;">You haven't sent any message requests yet.</p>
-        {% else %}
-          <div style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 220px; overflow-y: auto;">
-            {% for sr in sent_requests %}
-              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: #f8fafc;">
-                <div>
-                  <strong>{{ sr.receiver_name }}</strong>
-                  <span class="badge badge-{{ sr.receiver_role }}" style="margin-left: 0.25rem;">{{ sr.receiver_role }}</span>
-                  {% if sr.initial_message %}
-                    <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem;">"{{ sr.initial_message }}"</div>
-                  {% endif %}
-                </div>
-                <div style="display: flex; align-items: center; gap: 0.4rem;">
-                  <span class="badge badge-{{ sr.status }}">{{ sr.status | title }}</span>
-                  {% if sr.status == 'accepted' %}
-                    <a href="/chat/{{ sr.receiver_id }}" class="btn btn-primary btn-sm">Chat</a>
-                  {% endif %}
-                </div>
-              </div>
-            {% endfor %}
-          </div>
-        {% endif %}
-      </div>
+      {% if sent_requests %}
+        <div style="margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem;">
+          <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem;">📤 Sent Requests ({{ sent_requests | length }})</h3>
+          {% for sr in sent_requests %}
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 0.45rem; font-size: 0.84rem;">
+              <span><strong>{{ sr.receiver_name }}</strong></span>
+              <span class="badge badge-{{ sr.status }}">{{ sr.status | title }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
     </div>
 
-    <!-- Send Message Requests to Students or Admin -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Send Message Request to Students &amp; Admin</h2>
+        <h2 class="card-title">Connect with Admin &amp; Students</h2>
       </div>
-
-      <!-- Quick Connect with HOD / Admin Accounts -->
-      <div style="background-color: #faf5ff; border: 1px solid #e9d5ff; border-radius: var(--radius); padding: 0.85rem; margin-bottom: 1.25rem;">
-        <div style="margin-bottom: 0.6rem;">
-          <strong style="color: #6b21a8;">🏛️ Admin [HOD] Office</strong>
-          <div style="font-size: 0.8rem; color: #475569;">Connect directly with the Department Head / Administration</div>
-        </div>
-        {% if admin_users %}
-          <div style="display: flex; flex-direction: column; gap: 0.55rem;">
+      {% if admin_users %}
+        <div style="background: var(--primary-light); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.8rem; margin-bottom: 1rem;">
+          <strong style="color: var(--primary);">🏛️ Admin [HOD] Office</strong>
+          <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
             {% for adm in admin_users %}
-              <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; border: 1px solid #e9d5ff; border-radius: var(--radius); padding: 0.55rem 0.7rem;">
-                <div>
-                  <strong style="font-size: 0.88rem; color: #4c1d95;">{{ adm.full_name }}</strong>
-                  <div style="font-size: 0.75rem; color: var(--text-muted);">{{ adm.designation or 'Administrator / HOD' }} &bull; {{ adm.email }}</div>
-                </div>
-                <div>
-                  {% if adm.user_id in connected_peer_ids %}
-                    <a href="/chat/{{ adm.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
-                  {% elif adm.user_id in pending_received_peer_ids %}
-                    <form method="POST" action="/requests/respond">
-                      <input type="hidden" name="request_id" value="{{ pending_received_peer_ids[adm.user_id] }}">
-                      <input type="hidden" name="status" value="accepted">
-                      <button type="submit" class="btn btn-success btn-sm">Accept</button>
-                    </form>
-                  {% elif adm.user_id in pending_sent_peer_ids %}
-                    <span class="badge badge-pending">Request Pending</span>
-                  {% else %}
-                    <form method="POST" action="/requests/send">
-                      <input type="hidden" name="receiver_id" value="{{ adm.user_id }}">
-                      <input type="hidden" name="initial_message" value="Hello, I am reaching out to share alumni updates and mentorship opportunities.">
-                      <button type="submit" class="btn btn-primary btn-sm" style="background-color: #6b21a8; border-color: #6b21a8;">Send Request</button>
-                    </form>
-                  {% endif %}
-                </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 0.5rem 0.7rem; border-radius: var(--radius); border: 1px solid var(--border);">
+                <div style="font-size: 0.85rem;"><strong>{{ adm.full_name }}</strong><br><small style="color: var(--text-muted);">{{ adm.email }}</small></div>
+                {% if adm.user_id in connected_peer_ids %}
+                  <a href="/chat/{{ adm.user_id }}" class="btn btn-primary btn-sm">Chat</a>
+                {% elif adm.user_id in pending_sent_peer_ids %}
+                  <span class="badge badge-pending">Sent</span>
+                {% else %}
+                  <form method="POST" action="/requests/send">
+                    <input type="hidden" name="receiver_id" value="{{ adm.user_id }}">
+                    <input type="hidden" name="initial_message" value="Hello Admin, connecting for alumni updates.">
+                    <button type="submit" class="btn btn-primary btn-sm">Request</button>
+                  </form>
+                {% endif %}
               </div>
             {% endfor %}
           </div>
-        {% endif %}
-      </div>
-
-      <!-- Fresher Students List to Mentor -->
-      <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">
-        🎓 Fresher Students Seeking Mentorship ({{ student_list | length }})
-      </h3>
-
-      {% if not student_list %}
-        <p style="color: var(--text-muted); font-size: 0.88rem;">No students registered yet.</p>
-      {% else %}
-        <div style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 400px; overflow-y: auto;">
-          {% for s in student_list %}
-            <div style="padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius);">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
-                <div>
-                  <strong>{{ s.full_name }}</strong> &bull; <small>Sem {{ s.current_semester or '1' }} ({{ s.department or 'CSE' }})</small>
-                  <div style="font-size: 0.8rem; color: var(--text-muted);">
-                    Skills: {{ s.skills or 'Learning' }} &bull; CGPA: {{ s.cgpa or 'N/A' }}
-                  </div>
-                </div>
-
-                <div>
-                  {% if s.user_id in connected_peer_ids %}
-                    <a href="/chat/{{ s.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
-                  {% elif s.user_id in pending_received_peer_ids %}
-                    <form method="POST" action="/requests/respond">
-                      <input type="hidden" name="request_id" value="{{ pending_received_peer_ids[s.user_id] }}">
-                      <input type="hidden" name="status" value="accepted">
-                      <button type="submit" class="btn btn-success btn-sm">Accept</button>
-                    </form>
-                  {% elif s.user_id in pending_sent_peer_ids %}
-                    <span class="badge badge-pending">Sent</span>
-                  {% endif %}
-                </div>
-              </div>
-
-              {% if s.user_id not in connected_peer_ids and s.user_id not in pending_received_peer_ids and s.user_id not in pending_sent_peer_ids %}
-                <form method="POST" action="/requests/send" style="display: flex; gap: 0.45rem; margin-top: 0.55rem;">
-                  <input type="hidden" name="receiver_id" value="{{ s.user_id }}">
-                  <input type="text" name="initial_message" class="form-control" style="font-size: 0.8rem; padding: 0.35rem 0.55rem;" placeholder="Optional mentorship message for {{ s.full_name }}...">
-                  <button type="submit" class="btn btn-secondary btn-sm" style="white-space: nowrap;">Connect</button>
-                </form>
-              {% endif %}
-            </div>
-          {% endfor %}
         </div>
       {% endif %}
-    </div>
 
+      <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem;">🎓 Fresher Students ({{ student_list | length }})</h3>
+      <div style="display: flex; flex-direction: column; gap: 0.65rem; max-height: 360px; overflow-y: auto;">
+        {% for s in student_list %}
+          <div style="padding: 0.7rem; border: 1px solid var(--border); border-radius: var(--radius);">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div><strong>{{ s.full_name }}</strong><div style="font-size: 0.78rem; color: var(--text-muted);">Sem {{ s.current_semester or '1' }} &bull; {{ s.skills or 'Learning' }}</div></div>
+              {% if s.user_id in connected_peer_ids %}
+                <a href="/chat/{{ s.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
+              {% elif s.user_id in pending_sent_peer_ids %}
+                <span class="badge badge-pending">Sent</span>
+              {% endif %}
+            </div>
+            {% if s.user_id not in connected_peer_ids and s.user_id not in pending_sent_peer_ids %}
+              <form method="POST" action="/requests/send" style="display: flex; gap: 0.4rem; margin-top: 0.45rem;">
+                <input type="hidden" name="receiver_id" value="{{ s.user_id }}">
+                <input type="text" name="initial_message" class="form-control" style="font-size: 0.8rem; padding: 0.3rem 0.5rem;" placeholder="Optional mentorship message...">
+                <button type="submit" class="btn btn-secondary btn-sm">Connect</button>
+              </form>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
   </div>
 </div>
-
 {% endblock %}
 
 {% block scripts %}
@@ -523,23 +530,16 @@
     document.getElementById(tabId).style.display = 'block';
     if (btn) btn.classList.add('active');
   }
-
   function openDashboardTab(tabId) {
     const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
-    if (targetBtn) {
-      showTab(tabId, targetBtn);
-      targetBtn.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    if (targetBtn) { showTab(tabId, targetBtn); targetBtn.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   }
-
   window.addEventListener('DOMContentLoaded', () => {
     const hash = window.location.hash;
     if (hash && document.querySelector(hash)) {
       const tabName = hash.substring(1);
       const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabName));
-      if (targetBtn) {
-        showTab(tabName, targetBtn);
-      }
+      if (targetBtn) showTab(tabName, targetBtn);
     }
   });
 </script>

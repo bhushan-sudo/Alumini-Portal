@@ -12,47 +12,53 @@
   <nav class="navbar">
     <div class="nav-container">
       <a href="/" class="brand">
-        🎓 Alumni Tracking &amp; Networking Portal
+        🎓 Alumni Portal
         {% if current_user %}
           <span class="brand-badge badge-{{ current_user.role }}">
-            {{ current_user.role | upper }} PANEL
+            {{ current_user.role | upper }}
           </span>
         {% endif %}
       </a>
 
-      <div class="nav-links">
-        {% if current_user %}
-          {% if current_user.role == 'admin' %}
-            <a href="/dashboard/admin" class="nav-item">Admin Dashboard</a>
-          {% elif current_user.role == 'alumni' %}
-            <a href="/dashboard/alumni" class="nav-item">Alumni Dashboard</a>
-          {% elif current_user.role == 'student' %}
-            <a href="/dashboard/student" class="nav-item">Student Dashboard</a>
-          {% endif %}
+      <button type="button" class="nav-toggle" id="navToggleBtn" aria-label="Toggle Menu">☰</button>
 
+      <div class="nav-links" id="navLinks">
+        {% if current_user %}
+          <a href="/dashboard/{{ current_user.role }}" class="nav-item" data-i18n="nav_dashboard">Dashboard</a>
+          <a href="/community" class="nav-item" data-i18n="nav_community">🌍 Community &amp; Map</a>
           <a href="/dashboard/{{ current_user.role }}#tab-notices" class="nav-item" id="navNoticesLink">
-            🔔 Notifications
+            🔔 <span data-i18n="nav_notices">Notices</span>
             <span class="badge badge-pending" data-notification-count="{{ current_user.id }}" style="margin-left: 0.2rem; {% if not (nav_notifications_count is defined and nav_notifications_count > 0) %}display: none;{% endif %}">{{ nav_notifications_count if nav_notifications_count is defined else 0 }}</span>
           </a>
           <a href="/dashboard/{{ current_user.role }}#{{ 'tab-requests' if current_user.role == 'admin' else 'tab-network' }}" class="nav-item" id="navMessagesLink">
-            💬 Messages
+            💬 <span data-i18n="nav_messages">Messages</span>
             <span class="badge badge-pending" data-pending-count style="margin-left: 0.2rem; {% if not (nav_pending_count is defined and nav_pending_count > 0) %}display: none;{% endif %}">{{ nav_pending_count if nav_pending_count is defined else 0 }}</span>
           </a>
+          <a href="/profile" class="nav-item" data-i18n="nav_profile">My Profile</a>
 
-          <a href="/profile" class="nav-item">My Profile</a>
-          
+          <select id="langSelector" aria-label="Language" class="form-control" style="width: auto; padding: 0.28rem 0.5rem; font-size: 0.8rem;">
+            <option value="en">EN</option>
+            <option value="hi">हिन्दी</option>
+            <option value="mr">मराठी</option>
+          </select>
+
           <div class="nav-user">
             {% if current_user_profile and current_user_profile.avatar_url %}
               <img src="{{ current_user_profile.avatar_url }}" alt="Avatar" class="user-avatar-sm">
             {% else %}
               <span class="user-avatar-sm">{{ (current_user.full_name[:1] | upper) if current_user.full_name else '?' }}</span>
             {% endif %}
-            <span style="font-size: 0.9rem; font-weight: 600;">{{ current_user.full_name }}</span>
-            <a href="/logout" class="btn btn-secondary btn-sm" style="margin-left: 0.5rem;">Logout</a>
+            <span style="font-size: 0.88rem; font-weight: 600;">{{ current_user.full_name }}</span>
+            <a href="/logout" class="btn btn-secondary btn-sm" style="margin-left: 0.4rem;" data-i18n="nav_logout">Logout</a>
           </div>
         {% else %}
-          <a href="/" class="nav-item">Home</a>
-          <a href="/login" class="btn btn-primary btn-sm">Sign In</a>
+          <a href="/" class="nav-item" data-i18n="nav_home">Home</a>
+          <select id="langSelector" aria-label="Language" class="form-control" style="width: auto; padding: 0.28rem 0.5rem; font-size: 0.8rem;">
+            <option value="en">EN</option>
+            <option value="hi">हिन्दी</option>
+            <option value="mr">मराठी</option>
+          </select>
+          <a href="/login" class="btn btn-primary btn-sm" data-i18n="nav_signin">Sign In</a>
         {% endif %}
       </div>
     </div>
@@ -107,19 +113,27 @@
       const errorBox = document.getElementById(config.errorBoxId);
 
       const nameRegex = /^[A-Za-z][A-Za-z\s.'-]{1,79}$/;
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      const generalEmailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      const studentEmailRegex = /^mca2026\.[a-z][a-z0-9._-]*@asmedu\.org$/;
+      const alumniEmailRegex = /^[a-z][a-z0-9._]*[0-9][a-z0-9._]*@gmail\.com$/;
 
       function getValidationError() {
         const nameVal = (nameInput.value || "").trim();
-        const emailVal = (emailInput.value || "").trim();
+        const emailVal = (emailInput.value || "").trim().toLowerCase();
         const pwdVal = pwdInput.value || "";
         const confirmVal = confirmInput.value || "";
 
         if (nameVal.length < 2 || nameVal.length > 80 || !nameRegex.test(nameVal)) {
           return { field: nameInput, msg: "Full name must be 2–80 characters, starting with a letter (letters, spaces, ., ', - only)." };
         }
-        if (!emailVal || emailVal.length > 150 || !emailRegex.test(emailVal)) {
-          return { field: emailInput, msg: "Please enter a valid email address (e.g. name@college.edu)." };
+        if (!emailVal || emailVal.length > 150 || !generalEmailRegex.test(emailVal)) {
+          return { field: emailInput, msg: "Please enter a valid email address." };
+        }
+        if (config.role === "student" && !studentEmailRegex.test(emailVal)) {
+          return { field: emailInput, msg: "Student email must follow mca2026.studentname@asmedu.org." };
+        }
+        if (config.role === "alumni" && !alumniEmailRegex.test(emailVal)) {
+          return { field: emailInput, msg: "Alumni email must start with name, include a number, and end with @gmail.com (e.g. rahul2024@gmail.com)." };
         }
         if (/\s/.test(pwdVal)) {
           return { field: pwdInput, msg: "Password must not contain spaces." };
@@ -180,6 +194,37 @@
     };
 
     document.addEventListener("DOMContentLoaded", () => {
+      // Mobile navbar toggle
+      const navToggleBtn = document.getElementById("navToggleBtn");
+      const navLinks = document.getElementById("navLinks");
+      if (navToggleBtn && navLinks) {
+        navToggleBtn.addEventListener("click", () => navLinks.classList.toggle("open"));
+      }
+
+      // Multi-language UI switcher (EN / HI / MR)
+      const I18N = {
+        en: { nav_dashboard: "Dashboard", nav_community: "🌍 Community & Map", nav_notices: "Notices", nav_messages: "Messages", nav_profile: "My Profile", nav_logout: "Logout", nav_home: "Home", nav_signin: "Sign In" },
+        hi: { nav_dashboard: "डैशबोर्ड", nav_community: "🌍 कम्युनिटी व मैप", nav_notices: "सूचनाएँ", nav_messages: "संदेश", nav_profile: "प्रोफ़ाइल", nav_logout: "लॉगआउट", nav_home: "होम", nav_signin: "साइन इन" },
+        mr: { nav_dashboard: "डॅशबोर्ड", nav_community: "🌍 समुदाय व नकाशा", nav_notices: "सूचना", nav_messages: "संदेश", nav_profile: "प्रोफाइल", nav_logout: "लॉगआउट", nav_home: "मुख्यपृष्ठ", nav_signin: "लॉगिन" }
+      };
+      const langSelect = document.getElementById("langSelector");
+      const applyLang = (lang) => {
+        const dict = I18N[lang] || I18N.en;
+        document.querySelectorAll("[data-i18n]").forEach(el => {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+      };
+      if (langSelect) {
+        const savedLang = localStorage.getItem("portal-lang") || "en";
+        langSelect.value = savedLang;
+        applyLang(savedLang);
+        langSelect.addEventListener("change", () => {
+          localStorage.setItem("portal-lang", langSelect.value);
+          applyLang(langSelect.value);
+        });
+      }
+
       const currentUserId = {{ current_user.id if current_user else 'null' }};
       const currentUserRole = {{ (current_user.role | tojson) if current_user else 'null' }};
       const lists = Array.from(document.querySelectorAll(".notification-list"));

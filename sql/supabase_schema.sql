@@ -257,3 +257,168 @@ JOIN  users u              ON u.id  = j.posted_by
 LEFT JOIN job_applications ja ON ja.job_id = j.id
 GROUP BY j.id, u.full_name, u.role
 ORDER BY j.created_at DESC;
+
+-- ─── V2 EXTENSIONS: ATTENDANCE, QR, TIMELINE, MENTORSHIP, ANALYTICS & COMMUNITY ───
+ALTER TABLE users              ADD COLUMN IF NOT EXISTS approval_status     TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS city                TEXT;
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS country             TEXT DEFAULT 'India';
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS industry            TEXT;
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS privacy_level       TEXT NOT NULL DEFAULT 'public';
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS is_verified         BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE profiles           ADD COLUMN IF NOT EXISTS target_role         TEXT;
+ALTER TABLE events             ADD COLUMN IF NOT EXISTS event_mode          TEXT NOT NULL DEFAULT 'Offline';
+ALTER TABLE events             ADD COLUMN IF NOT EXISTS batch_target        TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE events             ADD COLUMN IF NOT EXISTS alumni_event_code   TEXT;
+ALTER TABLE events             ADD COLUMN IF NOT EXISTS student_event_code  TEXT;
+ALTER TABLE event_participants ADD COLUMN IF NOT EXISTS checkin_code        TEXT;
+ALTER TABLE event_participants ADD COLUMN IF NOT EXISTS attendance_status   TEXT NOT NULL DEFAULT 'registered';
+ALTER TABLE event_participants ADD COLUMN IF NOT EXISTS checked_in_at       TIMESTAMPTZ;
+ALTER TABLE jobs               ADD COLUMN IF NOT EXISTS is_referral         BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE jobs               ADD COLUMN IF NOT EXISTS referred_student_id BIGINT;
+ALTER TABLE notifications      ADD COLUMN IF NOT EXISTS batch_target        TEXT NOT NULL DEFAULT 'all';
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    id          BIGSERIAL PRIMARY KEY,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reset_code  TEXT NOT NULL,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used        BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS career_timeline (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title        TEXT NOT NULL,
+    organization TEXT NOT NULL,
+    kind         TEXT NOT NULL DEFAULT 'Work',
+    start_year   TEXT,
+    end_year     TEXT,
+    description  TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mentorship_slots (
+    id           BIGSERIAL PRIMARY KEY,
+    alumni_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slot_date    TEXT NOT NULL,
+    slot_time    TEXT NOT NULL,
+    topic        TEXT NOT NULL,
+    mode         TEXT NOT NULL DEFAULT 'Online',
+    meeting_link TEXT,
+    status       TEXT NOT NULL DEFAULT 'open',
+    booked_by    BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    booking_note TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS resume_reviews (
+    id          BIGSERIAL PRIMARY KEY,
+    student_id  BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reviewer_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    resume_url  TEXT NOT NULL,
+    target_role TEXT,
+    notes       TEXT,
+    feedback    TEXT,
+    status      TEXT NOT NULL DEFAULT 'pending',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS community_posts (
+    id           BIGSERIAL PRIMARY KEY,
+    author_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_type    TEXT NOT NULL DEFAULT 'story',
+    title        TEXT NOT NULL,
+    company      TEXT,
+    content      TEXT NOT NULL,
+    resource_url TEXT,
+    event_date   TEXT,
+    tags         TEXT,
+    likes_count  INTEGER NOT NULL DEFAULT 0,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discussion_groups (
+    id          BIGSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL,
+    category    TEXT NOT NULL DEFAULT 'Interest',
+    batch_year  TEXT,
+    description TEXT,
+    created_by  BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS discussion_messages (
+    id         BIGSERIAL PRIMARY KEY,
+    group_id   BIGINT NOT NULL REFERENCES discussion_groups(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content    TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS moderation_reports (
+    id          BIGSERIAL PRIMARY KEY,
+    reporter_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_type TEXT NOT NULL,
+    target_id   BIGINT NOT NULL,
+    reason      TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',
+    resolved_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS surveys (
+    id          BIGSERIAL PRIMARY KEY,
+    created_by  BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    question    TEXT NOT NULL,
+    target_role TEXT NOT NULL DEFAULT 'all',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS survey_responses (
+    id         BIGSERIAL PRIMARY KEY,
+    survey_id  BIGINT NOT NULL REFERENCES surveys(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rating     INTEGER NOT NULL DEFAULT 5,
+    comment    TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_survey_user UNIQUE (survey_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id         BIGSERIAL PRIMARY KEY,
+    actor_id   BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    action     TEXT NOT NULL,
+    details    TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE password_resets     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE career_timeline     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mentorship_slots    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE resume_reviews      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE community_posts     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE discussion_groups   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE discussion_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE moderation_reports  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE surveys             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE survey_responses    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs          ENABLE ROW LEVEL SECURITY;
+
+DO $$ BEGIN CREATE POLICY "svc_password_resets"     ON password_resets     FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_career_timeline"     ON career_timeline     FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_mentorship_slots"    ON mentorship_slots    FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_resume_reviews"      ON resume_reviews      FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_community_posts"     ON community_posts     FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_discussion_groups"   ON discussion_groups   FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_discussion_messages" ON discussion_messages FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_moderation_reports"  ON moderation_reports  FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_surveys"             ON surveys             FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_survey_responses"    ON survey_responses    FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE POLICY "svc_audit_logs"          ON audit_logs          FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+

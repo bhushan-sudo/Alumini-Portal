@@ -1,6 +1,7 @@
 import sqlite3
 import logging
 import os
+import secrets
 import tempfile
 import threading
 from typing import Optional, List, Dict, Any
@@ -61,6 +62,45 @@ def _sb_profiles_map(user_ids: List[int]) -> Dict[int, Dict[str, Any]]:
         return {}
     rows = _sb().table("profiles").select("*").in_("user_id", list(set(user_ids))).execute().data or []
     return {r["user_id"]: r for r in rows}
+
+
+def _sb_safe(fn, default=None):
+    """Safely executes optional V2 Supabase queries if migration tables/columns are pending."""
+    try:
+        return fn()
+    except Exception as exc:
+        msg = str(exc)
+        if any(code in msg for code in ("PGRST204", "PGRST205", "42P01", "42703", "Could not find")):
+            logger.warning("Optional Supabase schema object missing (%s). Run sql/supabase_schema.sql.", msg[:120])
+            return default
+        raise
+
+
+def _sb_strip_missing_col(table: str, op: str, payload: Dict[str, Any], match_col: Optional[str] = None, match_val: Any = None):
+    """Executes insert/update/upsert and strips any unmigrated optional V2 column if PostgREST rejects it."""
+    data = dict(payload)
+    for _ in range(len(data) + 1):
+        try:
+            q = _sb().table(table)
+            if op == "insert":
+                return q.insert(data).execute()
+            elif op == "upsert":
+                return q.upsert(data, on_conflict=match_col or "user_id").execute()
+            elif op == "update":
+                return q.update(data).eq(match_col, match_val).execute()
+        except Exception as exc:
+            msg = str(exc)
+            if "PGRST204" in msg or "Could not find" in msg:
+                dropped = False
+                for k in list(data.keys()):
+                    if f"'{k}'" in msg:
+                        data.pop(k, None)
+                        dropped = True
+                        break
+                if dropped:
+                    continue
+            raise
+    return None
 
 
 class _PgConnWrapper:
@@ -246,12 +286,175 @@ def _init_sqlite_tables(cursor):
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sender_id INTEGER NOT NULL,
         target_role TEXT DEFAULT 'all' CHECK(target_role IN ('all', 'alumni', 'student')),
+        batch_target TEXT DEFAULT 'all',
         title TEXT NOT NULL,
         content TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
     );
     ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS password_resets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        reset_code TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS career_timeline (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        organization TEXT NOT NULL,
+        kind TEXT DEFAULT 'Work',
+        start_year TEXT,
+        end_year TEXT,
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS mentorship_slots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        alumni_id INTEGER NOT NULL,
+        slot_date TEXT NOT NULL,
+        slot_time TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        mode TEXT DEFAULT 'Online',
+        meeting_link TEXT,
+        status TEXT DEFAULT 'open',
+        booked_by INTEGER,
+        booking_note TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (alumni_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS resume_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL,
+        reviewer_id INTEGER NOT NULL,
+        resume_url TEXT NOT NULL,
+        target_role TEXT,
+        notes TEXT,
+        feedback TEXT,
+        status TEXT DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS community_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        author_id INTEGER NOT NULL,
+        post_type TEXT DEFAULT 'story',
+        title TEXT NOT NULL,
+        company TEXT,
+        content TEXT NOT NULL,
+        resource_url TEXT,
+        event_date TEXT,
+        tags TEXT,
+        likes_count INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS discussion_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category TEXT DEFAULT 'Interest',
+        batch_year TEXT,
+        description TEXT,
+        created_by INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS discussion_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (group_id) REFERENCES discussion_groups(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS moderation_reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporter_id INTEGER NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT DEFAULT 'open',
+        resolved_by INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS surveys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_by INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        question TEXT NOT NULL,
+        target_role TEXT DEFAULT 'all',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS survey_responses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        survey_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        rating INTEGER DEFAULT 5,
+        comment TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(survey_id, user_id)
+    );
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_id INTEGER,
+        action TEXT NOT NULL,
+        details TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    ''')
+
+    alter_statements = [
+        "ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'",
+        "ALTER TABLE profiles ADD COLUMN city TEXT",
+        "ALTER TABLE profiles ADD COLUMN country TEXT DEFAULT 'India'",
+        "ALTER TABLE profiles ADD COLUMN industry TEXT",
+        "ALTER TABLE profiles ADD COLUMN privacy_level TEXT DEFAULT 'public'",
+        "ALTER TABLE profiles ADD COLUMN is_verified INTEGER DEFAULT 0",
+        "ALTER TABLE profiles ADD COLUMN target_role TEXT",
+        "ALTER TABLE events ADD COLUMN event_mode TEXT DEFAULT 'Offline'",
+        "ALTER TABLE events ADD COLUMN batch_target TEXT DEFAULT 'all'",
+        "ALTER TABLE events ADD COLUMN alumni_event_code TEXT",
+        "ALTER TABLE events ADD COLUMN student_event_code TEXT",
+        "ALTER TABLE event_participants ADD COLUMN checkin_code TEXT",
+        "ALTER TABLE event_participants ADD COLUMN attendance_status TEXT DEFAULT 'registered'",
+        "ALTER TABLE event_participants ADD COLUMN checked_in_at TEXT",
+        "ALTER TABLE jobs ADD COLUMN is_referral INTEGER DEFAULT 0",
+        "ALTER TABLE jobs ADD COLUMN referred_student_id INTEGER",
+        "ALTER TABLE notifications ADD COLUMN batch_target TEXT DEFAULT 'all'",
+    ]
+    for stmt in alter_statements:
+        try:
+            cursor.execute(stmt)
+        except sqlite3.OperationalError:
+            pass
 
 
 def init_db():
@@ -347,25 +550,54 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     return dict(user) if user else None
 
 
-def create_user(email: str, password_hash: str, role: str, full_name: str) -> int:
+def create_user(email: str, password_hash: str, role: str, full_name: str, approval_status: str = "approved") -> int:
     if USE_SUPABASE_API:
-        rows = _sb().table("users").insert({
+        res = _sb_strip_missing_col("users", "insert", {
             "email": email.strip().lower(),
             "password_hash": password_hash,
             "role": role,
             "full_name": full_name.strip(),
-        }).execute().data
-        return rows[0]["id"]
+            "approval_status": approval_status,
+        })
+        return res.data[0]["id"]
     conn = get_db_connection()
     cursor = conn.cursor()
     user_id = _insert_id(
         cursor,
-        "INSERT INTO users (email, password_hash, role, full_name) VALUES (?, ?, ?, ?)",
-        (email.strip().lower(), password_hash, role, full_name.strip())
+        "INSERT INTO users (email, password_hash, role, full_name, approval_status) VALUES (?, ?, ?, ?, ?)",
+        (email.strip().lower(), password_hash, role, full_name.strip(), approval_status)
     )
     conn.commit()
     conn.close()
     return user_id
+
+
+def set_user_approval_status(user_id: int, status: str) -> bool:
+    if status not in ("pending", "approved", "rejected"):
+        return False
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("users").update({"approval_status": status}).eq("id", user_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE users SET approval_status = ? WHERE id = ?", (status, user_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def update_user_password(user_id: int, new_password_hash: str) -> bool:
+    if USE_SUPABASE_API:
+        res = _sb().table("users").update({"password_hash": new_password_hash}).eq("id", user_id).execute()
+        return bool(res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_password_hash, user_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
 
 
 # ----------------- Profile Queries -----------------
@@ -402,14 +634,15 @@ def upsert_profile(user_id: int, profile_data: dict):
         "avatar_url", "phone", "department", "batch_year", "company",
         "designation", "experience_years", "linkedin_url", "roll_number",
         "current_semester", "cgpa", "resume_url", "career_interest",
-        "skills", "bio"
+        "skills", "bio", "city", "country", "industry", "privacy_level",
+        "target_role"
     ]
     if USE_SUPABASE_API:
         payload = {"user_id": user_id}
         for f in fields:
             if f in profile_data:
                 payload[f] = profile_data[f]
-        _sb().table("profiles").upsert(payload, on_conflict="user_id").execute()
+        _sb_strip_missing_col("profiles", "upsert", payload, "user_id")
         if profile_data.get("full_name"):
             _sb().table("users").update({"full_name": profile_data["full_name"]}).eq("id", user_id).execute()
         return
@@ -438,9 +671,22 @@ def upsert_profile(user_id: int, profile_data: dict):
     conn.close()
 
 
+def set_profile_verified(user_id: int, is_verified: bool) -> bool:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("profiles").update({"is_verified": is_verified}).eq("user_id", user_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE profiles SET is_verified = ? WHERE user_id = ?", (1 if is_verified else 0, user_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
 def get_all_profiles(role: Optional[str] = None) -> List[Dict[str, Any]]:
     if USE_SUPABASE_API:
-        q = _sb().table("users").select("id,email,role,full_name,created_at")
+        q = _sb().table("users").select("*")
         if role:
             q = q.eq("role", role)
         users = q.order("created_at", desc=True).execute().data or []
@@ -453,11 +699,13 @@ def get_all_profiles(role: Optional[str] = None) -> List[Dict[str, Any]]:
                 "email": u["email"],
                 "role": u["role"],
                 "full_name": u["full_name"],
+                "approval_status": u.get("approval_status", "approved"),
                 "created_at": u["created_at"],
                 "avatar_url": p.get("avatar_url"),
                 "department": p.get("department"),
                 "company": p.get("company"),
                 "designation": p.get("designation"),
+                "experience_years": p.get("experience_years"),
                 "batch_year": p.get("batch_year"),
                 "roll_number": p.get("roll_number"),
                 "current_semester": p.get("current_semester"),
@@ -466,14 +714,24 @@ def get_all_profiles(role: Optional[str] = None) -> List[Dict[str, Any]]:
                 "phone": p.get("phone"),
                 "bio": p.get("bio"),
                 "linkedin_url": p.get("linkedin_url"),
+                "city": p.get("city"),
+                "country": p.get("country") or "India",
+                "industry": p.get("industry"),
+                "privacy_level": p.get("privacy_level") or "public",
+                "is_verified": bool(p.get("is_verified", False)),
+                "target_role": p.get("target_role"),
+                "career_interest": p.get("career_interest"),
+                "resume_url": p.get("resume_url"),
             })
         return result
 
     conn = get_db_connection()
     query = '''
-        SELECT u.id as user_id, u.email, u.role, u.full_name, u.created_at,
-               p.avatar_url, p.department, p.company, p.designation, p.batch_year,
-               p.roll_number, p.current_semester, p.cgpa, p.skills, p.phone, p.bio, p.linkedin_url
+        SELECT u.id as user_id, u.email, u.role, u.full_name, u.approval_status, u.created_at,
+               p.avatar_url, p.department, p.company, p.designation, p.experience_years, p.batch_year,
+               p.roll_number, p.current_semester, p.cgpa, p.skills, p.phone, p.bio, p.linkedin_url,
+               p.city, p.country, p.industry, p.privacy_level, p.is_verified, p.target_role,
+               p.career_interest, p.resume_url
         FROM users u
         LEFT JOIN profiles p ON u.id = p.user_id
     '''
@@ -819,9 +1077,9 @@ def get_user_activity_summary(user_id: int, role: str) -> Dict[str, Any]:
 
 # ----------------- Jobs & Applications -----------------
 
-def create_job(posted_by: int, title: str, company: str, location: str, job_type: str, salary_range: str, description: str, requirements: str, apply_link: str) -> int:
+def create_job(posted_by: int, title: str, company: str, location: str, job_type: str, salary_range: str, description: str, requirements: str, apply_link: str, is_referral: bool = False, referred_student_id: Optional[int] = None) -> int:
     if USE_SUPABASE_API:
-        rows = _sb().table("jobs").insert({
+        res = _sb_strip_missing_col("jobs", "insert", {
             "posted_by": posted_by,
             "title": title.strip(),
             "company": company.strip(),
@@ -831,17 +1089,78 @@ def create_job(posted_by: int, title: str, company: str, location: str, job_type
             "description": description.strip(),
             "requirements": requirements.strip(),
             "apply_link": apply_link.strip(),
-        }).execute().data
-        return rows[0]["id"]
+            "is_referral": is_referral,
+            "referred_student_id": referred_student_id,
+        })
+        job_id = res.data[0]["id"]
+    else:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        job_id = _insert_id(cursor, '''
+            INSERT INTO jobs (posted_by, title, company, location, job_type, salary_range, description, requirements, apply_link, is_referral, referred_student_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (posted_by, title.strip(), company.strip(), location.strip(), job_type, salary_range.strip(), description.strip(), requirements.strip(), apply_link.strip(), 1 if is_referral else 0, referred_student_id))
+        conn.commit()
+        conn.close()
+
+    if referred_student_id:
+        refer_student_to_job(job_id, referred_student_id, "Referred directly by Alumni")
+    return job_id
+
+
+def refer_student_to_job(job_id: int, student_id: int, note: str = "Referred by Alumni") -> bool:
+    if USE_SUPABASE_API:
+        existing = _sb().table("job_applications").select("id").eq("job_id", job_id).eq("student_id", student_id).execute().data
+        if existing:
+            _sb().table("job_applications").update({"status": "referred", "note": note}).eq("id", existing[0]["id"]).execute()
+            return True
+        _sb().table("job_applications").insert({"job_id": job_id, "student_id": student_id, "note": note, "status": "referred"}).execute()
+        return True
     conn = get_db_connection()
-    cursor = conn.cursor()
-    job_id = _insert_id(cursor, '''
-        INSERT INTO jobs (posted_by, title, company, location, job_type, salary_range, description, requirements, apply_link)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (posted_by, title.strip(), company.strip(), location.strip(), job_type, salary_range.strip(), description.strip(), requirements.strip(), apply_link.strip()))
+    cur = conn.cursor()
+    row = cur.execute("SELECT id FROM job_applications WHERE job_id = ? AND student_id = ?", (job_id, student_id)).fetchone()
+    if row:
+        cur.execute("UPDATE job_applications SET status = 'referred', note = ? WHERE id = ?", (note, row["id"]))
+    else:
+        cur.execute("INSERT INTO job_applications (job_id, student_id, note, status) VALUES (?, ?, ?, 'referred')", (job_id, student_id, note))
     conn.commit()
     conn.close()
-    return job_id
+    return True
+
+
+def update_job_application_status(application_id: int, new_status: str) -> bool:
+    if new_status not in ("applied", "shortlisted", "referred", "interview", "selected", "rejected"):
+        return False
+    if USE_SUPABASE_API:
+        res = _sb().table("job_applications").update({"status": new_status}).eq("id", application_id).execute()
+        return bool(res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE job_applications SET status = ? WHERE id = ?", (new_status, application_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def get_student_applications(student_id: int) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        apps = _sb().table("job_applications").select("*").eq("student_id", student_id).order("applied_at", desc=True).execute().data or []
+        if not apps:
+            return []
+        jobs = _sb().table("jobs").select("id,title,company,location,job_type").in_("id", [a["job_id"] for a in apps]).execute().data or []
+        jmap = {j["id"]: j for j in jobs}
+        return [{**a, **(jmap.get(a["job_id"], {}))} for a in apps]
+    conn = get_db_connection()
+    rows = conn.execute('''
+        SELECT ja.*, j.title, j.company, j.location, j.job_type
+        FROM job_applications ja
+        JOIN jobs j ON ja.job_id = j.id
+        WHERE ja.student_id = ?
+        ORDER BY ja.applied_at DESC
+    ''', (student_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
 
 
 def get_all_jobs(student_id: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -956,9 +1275,12 @@ def get_job_applications(job_id: int) -> List[Dict[str, Any]]:
 
 # ----------------- Events & Participation -----------------
 
-def create_event(created_by: int, title: str, description: str, event_date: str, event_time: str, venue: str, category: str) -> int:
+def create_event(created_by: int, title: str, description: str, event_date: str, event_time: str, venue: str, category: str, event_mode: str = "Offline", batch_target: str = "all") -> int:
+    code_suffix = secrets.token_hex(2).upper()
+    alumni_code = f"ASM-EVT-ALU-{code_suffix}"
+    student_code = f"ASM-EVT-STU-{code_suffix}"
     if USE_SUPABASE_API:
-        rows = _sb().table("events").insert({
+        res = _sb_strip_missing_col("events", "insert", {
             "created_by": created_by,
             "title": title.strip(),
             "description": description.strip(),
@@ -966,14 +1288,27 @@ def create_event(created_by: int, title: str, description: str, event_date: str,
             "event_time": event_time.strip(),
             "venue": venue.strip(),
             "category": category.strip(),
-        }).execute().data
-        return rows[0]["id"]
+            "event_mode": event_mode,
+            "batch_target": batch_target.strip() or "all",
+            "alumni_event_code": alumni_code,
+            "student_event_code": student_code,
+        })
+        eid = res.data[0]["id"]
+        _sb_strip_missing_col("events", "update", {
+            "alumni_event_code": f"ASM-EVT{eid}-ALU-{code_suffix}",
+            "student_event_code": f"ASM-EVT{eid}-STU-{code_suffix}",
+        }, "id", eid)
+        return eid
     conn = get_db_connection()
     cursor = conn.cursor()
     event_id = _insert_id(cursor, '''
-        INSERT INTO events (created_by, title, description, event_date, event_time, venue, category)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    ''', (created_by, title.strip(), description.strip(), event_date.strip(), event_time.strip(), venue.strip(), category.strip()))
+        INSERT INTO events (created_by, title, description, event_date, event_time, venue, category, event_mode, batch_target, alumni_event_code, student_event_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (created_by, title.strip(), description.strip(), event_date.strip(), event_time.strip(), venue.strip(), category.strip(), event_mode, batch_target.strip() or "all", alumni_code, student_code))
+    cursor.execute(
+        "UPDATE events SET alumni_event_code = ?, student_event_code = ? WHERE id = ?",
+        (f"ASM-EVT{event_id}-ALU-{code_suffix}", f"ASM-EVT{event_id}-STU-{code_suffix}", event_id)
+    )
     conn.commit()
     conn.close()
     return event_id
@@ -983,56 +1318,84 @@ def get_all_events(user_id: Optional[int] = None) -> List[Dict[str, Any]]:
     if USE_SUPABASE_API:
         events = _sb().table("events").select("*").order("event_date", desc=False).execute().data or []
         umap = _sb_users_map([e["created_by"] for e in events])
-        parts = _sb().table("event_participants").select("event_id,user_id").execute().data or []
+        parts = _sb().table("event_participants").select("*").execute().data or []
         counts: Dict[int, int] = {}
-        joined_events = set()
+        present_counts: Dict[int, int] = {}
+        user_part_map: Dict[int, Dict[str, Any]] = {}
         for p in parts:
             counts[p["event_id"]] = counts.get(p["event_id"], 0) + 1
+            if p.get("attendance_status") == "present":
+                present_counts[p["event_id"]] = present_counts.get(p["event_id"], 0) + 1
             if user_id and p["user_id"] == user_id:
-                joined_events.add(p["event_id"])
+                user_part_map[p["event_id"]] = p
         out = []
         for ev in events:
             u = umap.get(ev["created_by"], {})
+            ev_id = ev["id"]
+            my_part = user_part_map.get(ev_id)
             item = {
                 **ev,
+                "event_mode": ev.get("event_mode") or "Offline",
+                "batch_target": ev.get("batch_target") or "all",
+                "alumni_event_code": ev.get("alumni_event_code") or f"ASM-EVT{ev_id}-ALU",
+                "student_event_code": ev.get("student_event_code") or f"ASM-EVT{ev_id}-STU",
                 "organizer_name": u.get("full_name", ""),
-                "total_attendees": counts.get(ev["id"], 0),
+                "total_attendees": counts.get(ev_id, 0),
+                "present_count": present_counts.get(ev_id, 0),
             }
             if user_id:
-                item["has_joined"] = ev["id"] in joined_events
+                item["has_joined"] = my_part is not None
+                item["my_checkin_code"] = (my_part or {}).get("checkin_code")
+                item["my_attendance_status"] = (my_part or {}).get("attendance_status", "registered")
             out.append(item)
         return out
 
     conn = get_db_connection()
     rows = conn.execute('''
         SELECT e.*, u.full_name as organizer_name,
-               (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = e.id) as total_attendees
+               (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = e.id) as total_attendees,
+               (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = e.id AND ep.attendance_status = 'present') as present_count
         FROM events e
         JOIN users u ON e.created_by = u.id
         ORDER BY e.event_date ASC
     ''').fetchall()
-    events = [dict(r) for r in rows]
+    events = []
+    for r in rows:
+        ev = dict(r)
+        ev_id = ev["id"]
+        ev["event_mode"] = ev.get("event_mode") or "Offline"
+        ev["batch_target"] = ev.get("batch_target") or "all"
+        ev["alumni_event_code"] = ev.get("alumni_event_code") or f"ASM-EVT{ev_id}-ALU"
+        ev["student_event_code"] = ev.get("student_event_code") or f"ASM-EVT{ev_id}-STU"
+        events.append(ev)
 
     if user_id:
-        joined_events = {
-            r["event_id"] for r in conn.execute(
-                "SELECT event_id FROM event_participants WHERE user_id = ?", (user_id,)
+        my_parts = {
+            r["event_id"]: dict(r) for r in conn.execute(
+                "SELECT event_id, checkin_code, attendance_status FROM event_participants WHERE user_id = ?", (user_id,)
             ).fetchall()
         }
         for ev in events:
-            ev["has_joined"] = ev["id"] in joined_events
+            mp = my_parts.get(ev["id"])
+            ev["has_joined"] = mp is not None
+            ev["my_checkin_code"] = mp.get("checkin_code") if mp else None
+            ev["my_attendance_status"] = mp.get("attendance_status", "registered") if mp else "registered"
 
     conn.close()
     return events
 
 
-def join_event(event_id: int, user_id: int) -> bool:
+def join_event(event_id: int, user_id: int, user_role: str = "student") -> bool:
+    prefix = "ALU" if user_role == "alumni" else ("ADM" if user_role == "admin" else "STU")
+    checkin_code = f"{prefix}-E{event_id}-U{user_id}-{secrets.token_hex(2).upper()}"
     if USE_SUPABASE_API:
         try:
-            _sb().table("event_participants").insert({
+            _sb_strip_missing_col("event_participants", "insert", {
                 "event_id": event_id,
                 "user_id": user_id,
-            }).execute()
+                "checkin_code": checkin_code,
+                "attendance_status": "registered",
+            })
             return True
         except Exception:
             return False
@@ -1040,9 +1403,9 @@ def join_event(event_id: int, user_id: int) -> bool:
     cursor = conn.cursor()
     try:
         cursor.execute('''
-            INSERT INTO event_participants (event_id, user_id)
-            VALUES (?, ?)
-        ''', (event_id, user_id))
+            INSERT INTO event_participants (event_id, user_id, checkin_code, attendance_status)
+            VALUES (?, ?, ?, 'registered')
+        ''', (event_id, user_id, checkin_code))
         conn.commit()
         success = True
     except INTEGRITY_ERRORS:
@@ -1065,6 +1428,9 @@ def get_event_attendees(event_id: int) -> List[Dict[str, Any]]:
             out.append({
                 "joined_at": part["joined_at"],
                 "user_id": part["user_id"],
+                "checkin_code": part.get("checkin_code") or f"E{event_id}-U{part['user_id']}",
+                "attendance_status": part.get("attendance_status") or "registered",
+                "checked_in_at": part.get("checked_in_at"),
                 "full_name": u.get("full_name", ""),
                 "role": u.get("role", ""),
                 "email": u.get("email", ""),
@@ -1077,7 +1443,8 @@ def get_event_attendees(event_id: int) -> List[Dict[str, Any]]:
         return out
     conn = get_db_connection()
     rows = conn.execute('''
-        SELECT ep.joined_at, u.id as user_id, u.full_name, u.role, u.email,
+        SELECT ep.joined_at, ep.checkin_code, ep.attendance_status, ep.checked_in_at,
+               u.id as user_id, u.full_name, u.role, u.email,
                p.company, p.designation, p.department, p.batch_year, p.roll_number
         FROM event_participants ep
         JOIN users u ON ep.user_id = u.id
@@ -1089,23 +1456,88 @@ def get_event_attendees(event_id: int) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def mark_event_attendance(event_id: int, user_id: int, status: str) -> bool:
+    if status not in ("present", "absent", "registered"):
+        return False
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat() if status == "present" else None
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("event_participants").update({
+            "attendance_status": status,
+            "checked_in_at": now_iso,
+        }).eq("event_id", event_id).eq("user_id", user_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE event_participants SET attendance_status = ?, checked_in_at = ? WHERE event_id = ? AND user_id = ?",
+        (status, now_iso, event_id, user_id)
+    )
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def checkin_event_by_qr(scanned_code: str, target_event_id: Optional[int] = None, participant_email: Optional[str] = None) -> Dict[str, Any]:
+    """Marks event attendance via scanned personal pass QR code or event role code."""
+    code = (scanned_code or "").strip()
+    if not code:
+        return {"ok": False, "message": "Empty QR / event code scanned."}
+
+    # 1. Match personal participant pass code (e.g. ALU-E1-U9-XXXX or STU-E1-U4-XXXX)
+    if USE_SUPABASE_API:
+        rows = _sb_safe(lambda: _sb().table("event_participants").select("*").eq("checkin_code", code).limit(1).execute().data, []) or []
+        part = rows[0] if rows else None
+    else:
+        conn = get_db_connection()
+        r = conn.execute("SELECT * FROM event_participants WHERE checkin_code = ? LIMIT 1", (code,)).fetchone()
+        conn.close()
+        part = dict(r) if r else None
+
+    if part:
+        mark_event_attendance(part["event_id"], part["user_id"], "present")
+        u = get_user_by_id(part["user_id"]) or {}
+        return {"ok": True, "message": f"Checked in {u.get('full_name', 'Participant')} ({u.get('role', '').title()}) as Present!"}
+
+    # 2. Match Event-level Alumni / Student Event Code + participant email
+    events = get_all_events()
+    matched_ev = next(
+        (ev for ev in events if code in (ev.get("alumni_event_code"), ev.get("student_event_code")) and (not target_event_id or ev["id"] == target_event_id)),
+        None,
+    )
+    if matched_ev:
+        expected_role = "alumni" if code == matched_ev.get("alumni_event_code") else "student"
+        if not participant_email or not participant_email.strip():
+            return {"ok": False, "message": f"Valid {expected_role.title()} Event Code for '{matched_ev['title']}'. Enter the {expected_role}'s email to mark their attendance."}
+        u = get_user_by_email(participant_email)
+        if not u or u["role"] != expected_role:
+            return {"ok": False, "message": f"No {expected_role} account found with email '{participant_email}'."}
+        join_event(matched_ev["id"], u["id"], u["role"])
+        mark_event_attendance(matched_ev["id"], u["id"], "present")
+        return {"ok": True, "message": f"Checked in {u['full_name']} ({expected_role.title()}) for '{matched_ev['title']}'!"}
+
+    return {"ok": False, "message": "QR / Event code not recognized. Please verify the pass or event code."}
+
+
 # ----------------- Notifications -----------------
 
-def create_notification(sender_id: int, target_role: str, title: str, content: str) -> int:
+def create_notification(sender_id: int, target_role: str, title: str, content: str, batch_target: str = "all") -> int:
     if USE_SUPABASE_API:
-        rows = _sb().table("notifications").insert({
+        res = _sb_strip_missing_col("notifications", "insert", {
             "sender_id": sender_id,
             "target_role": target_role,
+            "batch_target": batch_target.strip() or "all",
             "title": title.strip(),
             "content": content.strip(),
-        }).execute().data
-        return rows[0]["id"]
+        })
+        return res.data[0]["id"]
     conn = get_db_connection()
     cursor = conn.cursor()
     nid = _insert_id(cursor, '''
-        INSERT INTO notifications (sender_id, target_role, title, content)
-        VALUES (?, ?, ?, ?)
-    ''', (sender_id, target_role, title.strip(), content.strip()))
+        INSERT INTO notifications (sender_id, target_role, batch_target, title, content)
+        VALUES (?, ?, ?, ?, ?)
+    ''', (sender_id, target_role, batch_target.strip() or "all", title.strip(), content.strip()))
     conn.commit()
     conn.close()
     return nid
@@ -1155,3 +1587,563 @@ def delete_user(user_id: int) -> bool:
     conn.commit()
     conn.close()
     return deleted
+
+
+# ----------------- Password Resets -----------------
+
+def create_password_reset(user_id: int, reset_code: str, expires_at: str) -> bool:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("password_resets").insert({
+            "user_id": user_id,
+            "reset_code": reset_code,
+            "expires_at": expires_at,
+            "used": False,
+        }).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO password_resets (user_id, reset_code, expires_at, used) VALUES (?, ?, ?, 0)",
+        (user_id, reset_code, expires_at),
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def consume_password_reset(email: str, reset_code: str, new_password_hash: str) -> Optional[str]:
+    user = get_user_by_email(email)
+    if not user:
+        return "No account found with that email address."
+    from datetime import datetime, timezone
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if USE_SUPABASE_API:
+        rows = _sb_safe(lambda: _sb().table("password_resets").select("*").eq("user_id", user["id"]).eq("reset_code", reset_code.strip()).eq("used", False).order("id", desc=True).limit(1).execute().data, []) or []
+        row = rows[0] if rows else None
+    else:
+        conn = get_db_connection()
+        r = conn.execute(
+            "SELECT * FROM password_resets WHERE user_id = ? AND reset_code = ? AND used = 0 ORDER BY id DESC LIMIT 1",
+            (user["id"], reset_code.strip()),
+        ).fetchone()
+        conn.close()
+        row = dict(r) if r else None
+
+    if not row:
+        return "Invalid or already used reset code."
+    if str(row.get("expires_at", "")) < now_iso:
+        return "This reset code has expired. Please request a new one."
+
+    update_user_password(user["id"], new_password_hash)
+    if USE_SUPABASE_API:
+        _sb_safe(lambda: _sb().table("password_resets").update({"used": True}).eq("id", row["id"]).execute())
+    else:
+        conn = get_db_connection()
+        conn.execute("UPDATE password_resets SET used = 1 WHERE id = ?", (row["id"],))
+        conn.commit()
+        conn.close()
+    return None
+
+
+# ----------------- Career Timeline -----------------
+
+def add_timeline_item(user_id: int, title: str, organization: str, kind: str, start_year: str, end_year: str, description: str) -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("career_timeline").insert({
+            "user_id": user_id,
+            "title": title.strip(),
+            "organization": organization.strip(),
+            "kind": kind.strip() or "Work",
+            "start_year": start_year.strip(),
+            "end_year": end_year.strip() or "Present",
+            "description": description.strip(),
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    tid = _insert_id(cur, '''
+        INSERT INTO career_timeline (user_id, title, organization, kind, start_year, end_year, description)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ''', (user_id, title.strip(), organization.strip(), kind.strip() or "Work", start_year.strip(), end_year.strip() or "Present", description.strip()))
+    conn.commit()
+    conn.close()
+    return tid
+
+
+def get_timeline(user_id: int) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        return _sb_safe(lambda: _sb().table("career_timeline").select("*").eq("user_id", user_id).order("start_year", desc=True).execute().data, []) or []
+    conn = get_db_connection()
+    rows = conn.execute("SELECT * FROM career_timeline WHERE user_id = ? ORDER BY start_year DESC, id DESC", (user_id,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def delete_timeline_item(item_id: int, user_id: int) -> bool:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("career_timeline").delete().eq("id", item_id).eq("user_id", user_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM career_timeline WHERE id = ? AND user_id = ?", (item_id, user_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+# ----------------- Mentorship Slots & Resume Reviews -----------------
+
+def create_mentorship_slot(alumni_id: int, slot_date: str, slot_time: str, topic: str, mode: str, meeting_link: str) -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("mentorship_slots").insert({
+            "alumni_id": alumni_id,
+            "slot_date": slot_date.strip(),
+            "slot_time": slot_time.strip(),
+            "topic": topic.strip(),
+            "mode": mode.strip() or "Online",
+            "meeting_link": meeting_link.strip(),
+            "status": "open",
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    sid = _insert_id(cur, '''
+        INSERT INTO mentorship_slots (alumni_id, slot_date, slot_time, topic, mode, meeting_link, status)
+        VALUES (?, ?, ?, ?, ?, ?, 'open')
+    ''', (alumni_id, slot_date.strip(), slot_time.strip(), topic.strip(), mode.strip() or "Online", meeting_link.strip()))
+    conn.commit()
+    conn.close()
+    return sid
+
+
+def get_mentorship_slots() -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        slots = _sb_safe(lambda: _sb().table("mentorship_slots").select("*").order("slot_date", desc=False).execute().data, []) or []
+        uids = [s["alumni_id"] for s in slots] + [s["booked_by"] for s in slots if s.get("booked_by")]
+        umap = _sb_users_map(uids)
+        pmap = _sb_profiles_map([s["alumni_id"] for s in slots])
+        return [{
+            **s,
+            "alumni_name": umap.get(s["alumni_id"], {}).get("full_name", ""),
+            "company": pmap.get(s["alumni_id"], {}).get("company", ""),
+            "booked_by_name": umap.get(s["booked_by"], {}).get("full_name", "") if s.get("booked_by") else "",
+        } for s in slots]
+    conn = get_db_connection()
+    rows = conn.execute('''
+        SELECT ms.*, ua.full_name as alumni_name, p.company, ub.full_name as booked_by_name
+        FROM mentorship_slots ms
+        JOIN users ua ON ms.alumni_id = ua.id
+        LEFT JOIN profiles p ON ua.id = p.user_id
+        LEFT JOIN users ub ON ms.booked_by = ub.id
+        ORDER BY ms.slot_date ASC
+    ''').fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def book_mentorship_slot(slot_id: int, student_id: int, note: str = "") -> bool:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("mentorship_slots").update({
+            "status": "booked",
+            "booked_by": student_id,
+            "booking_note": note.strip(),
+        }).eq("id", slot_id).eq("status", "open").execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE mentorship_slots SET status = 'booked', booked_by = ?, booking_note = ? WHERE id = ? AND status = 'open'",
+        (student_id, note.strip(), slot_id),
+    )
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def create_resume_review(student_id: int, reviewer_id: int, resume_url: str, target_role: str, notes: str) -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("resume_reviews").insert({
+            "student_id": student_id,
+            "reviewer_id": reviewer_id,
+            "resume_url": resume_url.strip(),
+            "target_role": target_role.strip(),
+            "notes": notes.strip(),
+            "status": "pending",
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    rid = _insert_id(cur, '''
+        INSERT INTO resume_reviews (student_id, reviewer_id, resume_url, target_role, notes, status)
+        VALUES (?, ?, ?, ?, ?, 'pending')
+    ''', (student_id, reviewer_id, resume_url.strip(), target_role.strip(), notes.strip()))
+    conn.commit()
+    conn.close()
+    return rid
+
+
+def get_resume_reviews(student_id: Optional[int] = None, reviewer_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        def _run():
+            q = _sb().table("resume_reviews").select("*")
+            if student_id:
+                q = q.eq("student_id", student_id)
+            if reviewer_id:
+                q = q.eq("reviewer_id", reviewer_id)
+            return q.order("created_at", desc=True).execute().data
+        rows = _sb_safe(_run, []) or []
+        uids = [r["student_id"] for r in rows] + [r["reviewer_id"] for r in rows]
+        umap = _sb_users_map(uids)
+        return [{
+            **r,
+            "student_name": umap.get(r["student_id"], {}).get("full_name", ""),
+            "reviewer_name": umap.get(r["reviewer_id"], {}).get("full_name", ""),
+        } for r in rows]
+    conn = get_db_connection()
+    query = '''
+        SELECT rr.*, us.full_name as student_name, ur.full_name as reviewer_name
+        FROM resume_reviews rr
+        JOIN users us ON rr.student_id = us.id
+        JOIN users ur ON rr.reviewer_id = ur.id
+        WHERE 1=1
+    '''
+    params: List[Any] = []
+    if student_id:
+        query += " AND rr.student_id = ?"
+        params.append(student_id)
+    if reviewer_id:
+        query += " AND rr.reviewer_id = ?"
+        params.append(reviewer_id)
+    query += " ORDER BY rr.created_at DESC"
+    rows = conn.execute(query, tuple(params)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def submit_resume_feedback(review_id: int, reviewer_id: int, feedback: str) -> bool:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("resume_reviews").update({
+            "feedback": feedback.strip(),
+            "status": "reviewed",
+        }).eq("id", review_id).eq("reviewer_id", reviewer_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE resume_reviews SET feedback = ?, status = 'reviewed', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND reviewer_id = ?",
+        (feedback.strip(), review_id, reviewer_id),
+    )
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+# ----------------- Community Posts, Groups, Moderation, Surveys & Audit -----------------
+
+def create_community_post(author_id: int, post_type: str, title: str, company: str, content: str, resource_url: str = "", event_date: str = "", tags: str = "") -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("community_posts").insert({
+            "author_id": author_id,
+            "post_type": post_type,
+            "title": title.strip(),
+            "company": company.strip(),
+            "content": content.strip(),
+            "resource_url": resource_url.strip(),
+            "event_date": event_date.strip(),
+            "tags": tags.strip(),
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    pid = _insert_id(cur, '''
+        INSERT INTO community_posts (author_id, post_type, title, company, content, resource_url, event_date, tags)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (author_id, post_type, title.strip(), company.strip(), content.strip(), resource_url.strip(), event_date.strip(), tags.strip()))
+    conn.commit()
+    conn.close()
+    return pid
+
+
+def get_community_posts(post_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        def _run():
+            q = _sb().table("community_posts").select("*")
+            if post_type:
+                q = q.eq("post_type", post_type)
+            return q.order("created_at", desc=True).execute().data
+        rows = _sb_safe(_run, []) or []
+        umap = _sb_users_map([r["author_id"] for r in rows])
+        return [{
+            **r,
+            "author_name": umap.get(r["author_id"], {}).get("full_name", ""),
+            "author_role": umap.get(r["author_id"], {}).get("role", ""),
+        } for r in rows]
+    conn = get_db_connection()
+    query = "SELECT cp.*, u.full_name as author_name, u.role as author_role FROM community_posts cp JOIN users u ON cp.author_id = u.id"
+    params: List[Any] = []
+    if post_type:
+        query += " WHERE cp.post_type = ?"
+        params.append(post_type)
+    query += " ORDER BY cp.created_at DESC"
+    rows = conn.execute(query, tuple(params)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def delete_community_post(post_id: int) -> bool:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("community_posts").delete().eq("id", post_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM community_posts WHERE id = ?", (post_id,))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def create_discussion_group(name: str, category: str, batch_year: str, description: str, created_by: int) -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("discussion_groups").insert({
+            "name": name.strip(),
+            "category": category.strip() or "Interest",
+            "batch_year": batch_year.strip(),
+            "description": description.strip(),
+            "created_by": created_by,
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    gid = _insert_id(cur, '''
+        INSERT INTO discussion_groups (name, category, batch_year, description, created_by)
+        VALUES (?, ?, ?, ?, ?)
+    ''', (name.strip(), category.strip() or "Interest", batch_year.strip(), description.strip(), created_by))
+    conn.commit()
+    conn.close()
+    return gid
+
+
+def get_discussion_groups() -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        return _sb_safe(lambda: _sb().table("discussion_groups").select("*").order("created_at", desc=True).execute().data, []) or []
+    conn = get_db_connection()
+    rows = conn.execute("SELECT * FROM discussion_groups ORDER BY id DESC").fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def post_group_message(group_id: int, user_id: int, content: str) -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("discussion_messages").insert({
+            "group_id": group_id,
+            "user_id": user_id,
+            "content": content.strip(),
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    mid = _insert_id(cur, "INSERT INTO discussion_messages (group_id, user_id, content) VALUES (?, ?, ?)", (group_id, user_id, content.strip()))
+    conn.commit()
+    conn.close()
+    return mid
+
+
+def get_group_messages(group_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        def _run():
+            q = _sb().table("discussion_messages").select("*")
+            if group_id:
+                q = q.eq("group_id", group_id)
+            return q.order("created_at", desc=False).execute().data
+        rows = _sb_safe(_run, []) or []
+        umap = _sb_users_map([r["user_id"] for r in rows])
+        return [{**r, "full_name": umap.get(r["user_id"], {}).get("full_name", ""), "role": umap.get(r["user_id"], {}).get("role", "")} for r in rows]
+    conn = get_db_connection()
+    query = "SELECT dm.*, u.full_name, u.role FROM discussion_messages dm JOIN users u ON dm.user_id = u.id"
+    params: List[Any] = []
+    if group_id:
+        query += " WHERE dm.group_id = ?"
+        params.append(group_id)
+    query += " ORDER BY dm.created_at ASC"
+    rows = conn.execute(query, tuple(params)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def create_moderation_report(reporter_id: int, target_type: str, target_id: int, reason: str) -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("moderation_reports").insert({
+            "reporter_id": reporter_id,
+            "target_type": target_type,
+            "target_id": target_id,
+            "reason": reason.strip(),
+            "status": "open",
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    rid = _insert_id(cur, '''
+        INSERT INTO moderation_reports (reporter_id, target_type, target_id, reason, status)
+        VALUES (?, ?, ?, ?, 'open')
+    ''', (reporter_id, target_type, target_id, reason.strip()))
+    conn.commit()
+    conn.close()
+    return rid
+
+
+def get_moderation_reports() -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        rows = _sb_safe(lambda: _sb().table("moderation_reports").select("*").order("created_at", desc=True).execute().data, []) or []
+        umap = _sb_users_map([r["reporter_id"] for r in rows])
+        return [{**r, "reporter_name": umap.get(r["reporter_id"], {}).get("full_name", "")} for r in rows]
+    conn = get_db_connection()
+    rows = conn.execute('''
+        SELECT mr.*, u.full_name as reporter_name
+        FROM moderation_reports mr
+        JOIN users u ON mr.reporter_id = u.id
+        ORDER BY mr.created_at DESC
+    ''').fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def resolve_moderation_report(report_id: int, resolved_by: int, status: str) -> bool:
+    if status not in ("resolved", "dismissed"):
+        return False
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("moderation_reports").update({
+            "status": status,
+            "resolved_by": resolved_by,
+        }).eq("id", report_id).execute())
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE moderation_reports SET status = ?, resolved_by = ? WHERE id = ?", (status, resolved_by, report_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def create_survey(created_by: int, title: str, question: str, target_role: str = "all") -> int:
+    if USE_SUPABASE_API:
+        res = _sb_safe(lambda: _sb().table("surveys").insert({
+            "created_by": created_by,
+            "title": title.strip(),
+            "question": question.strip(),
+            "target_role": target_role,
+        }).execute())
+        return res.data[0]["id"] if res and res.data else 0
+    conn = get_db_connection()
+    cur = conn.cursor()
+    sid = _insert_id(cur, "INSERT INTO surveys (created_by, title, question, target_role) VALUES (?, ?, ?, ?)", (created_by, title.strip(), question.strip(), target_role))
+    conn.commit()
+    conn.close()
+    return sid
+
+
+def get_surveys(role: str = "all", user_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        surveys = _sb_safe(lambda: _sb().table("surveys").select("*").order("created_at", desc=True).execute().data, []) or []
+        resps = _sb_safe(lambda: _sb().table("survey_responses").select("*").execute().data, []) or []
+    else:
+        conn = get_db_connection()
+        surveys = [dict(r) for r in conn.execute("SELECT * FROM surveys ORDER BY created_at DESC").fetchall()]
+        resps = [dict(r) for r in conn.execute("SELECT * FROM survey_responses").fetchall()]
+        conn.close()
+
+    out = []
+    for s in surveys:
+        if role != "admin" and s.get("target_role") not in ("all", role):
+            continue
+        s_resps = [r for r in resps if r["survey_id"] == s["id"]]
+        avg = round(sum(r["rating"] for r in s_resps) / len(s_resps), 1) if s_resps else 0
+        out.append({
+            **s,
+            "response_count": len(s_resps),
+            "avg_rating": avg,
+            "has_responded": any(r["user_id"] == user_id for r in s_resps) if user_id else False,
+            "responses": s_resps,
+        })
+    return out
+
+
+def submit_survey_response(survey_id: int, user_id: int, rating: int, comment: str) -> bool:
+    r_val = max(1, min(5, int(rating)))
+    if USE_SUPABASE_API:
+        try:
+            _sb_safe(lambda: _sb().table("survey_responses").insert({
+                "survey_id": survey_id,
+                "user_id": user_id,
+                "rating": r_val,
+                "comment": comment.strip(),
+            }).execute())
+            return True
+        except Exception:
+            return False
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("INSERT INTO survey_responses (survey_id, user_id, rating, comment) VALUES (?, ?, ?, ?)", (survey_id, user_id, r_val, comment.strip()))
+        conn.commit()
+        ok = True
+    except INTEGRITY_ERRORS:
+        ok = False
+    finally:
+        conn.close()
+    return ok
+
+
+def log_audit(actor_id: Optional[int], action: str, details: str = ""):
+    if USE_SUPABASE_API:
+        _sb_safe(lambda: _sb().table("audit_logs").insert({
+            "actor_id": actor_id,
+            "action": action,
+            "details": details[:300],
+        }).execute())
+        return
+    conn = get_db_connection()
+    conn.execute("INSERT INTO audit_logs (actor_id, action, details) VALUES (?, ?, ?)", (actor_id, action, details[:300]))
+    conn.commit()
+    conn.close()
+
+
+def get_audit_logs(limit: int = 50) -> List[Dict[str, Any]]:
+    if USE_SUPABASE_API:
+        rows = _sb_safe(lambda: _sb().table("audit_logs").select("*").order("created_at", desc=True).limit(limit).execute().data, []) or []
+        umap = _sb_users_map([r["actor_id"] for r in rows if r.get("actor_id")])
+        return [{**r, "actor_name": umap.get(r.get("actor_id"), {}).get("full_name", "System")} for r in rows]
+    conn = get_db_connection()
+    rows = conn.execute('''
+        SELECT al.*, COALESCE(u.full_name, 'System') as actor_name
+        FROM audit_logs al
+        LEFT JOIN users u ON al.actor_id = u.id
+        ORDER BY al.created_at DESC
+        LIMIT ?
+    ''', (limit,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_gamification_stats() -> Tuple[Dict[int, int], Dict[int, int]]:
+    """Returns (accepted_connections_count_by_user, attendance_count_by_user)."""
+    conn_counts: Dict[int, int] = {}
+    att_counts: Dict[int, int] = {}
+    if USE_SUPABASE_API:
+        reqs = _sb().table("message_requests").select("sender_id,receiver_id").eq("status", "accepted").execute().data or []
+        parts = _sb().table("event_participants").select("user_id,attendance_status").execute().data or []
+    else:
+        conn = get_db_connection()
+        reqs = [dict(r) for r in conn.execute("SELECT sender_id, receiver_id FROM message_requests WHERE status = 'accepted'").fetchall()]
+        parts = [dict(r) for r in conn.execute("SELECT user_id, attendance_status FROM event_participants").fetchall()]
+        conn.close()
+    for r in reqs:
+        conn_counts[r["sender_id"]] = conn_counts.get(r["sender_id"], 0) + 1
+        conn_counts[r["receiver_id"]] = conn_counts.get(r["receiver_id"], 0) + 1
+    for p in parts:
+        att_counts[p["user_id"]] = att_counts.get(p["user_id"], 0) + 1
+    return conn_counts, att_counts
