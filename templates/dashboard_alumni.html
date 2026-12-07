@@ -3,17 +3,15 @@
 {% block title %}Alumni Panel - Alumni Tracking & Networking Portal{% endblock %}
 
 {% block content %}
-<div style="margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+<div class="page-header">
   <div>
-    <h1 style="font-size: 1.7rem; font-weight: 800; color: var(--primary);">
-      💼 Placed Alumni Networking &amp; Mentorship Hub
-    </h1>
-    <p style="color: var(--text-muted); font-size: 0.9rem;">
+    <h1>💼 Placed Alumni Networking &amp; Mentorship Hub</h1>
+    <p>
       Welcome, {{ current_user.full_name }}!
       {% if profile and profile.is_verified %}<span class="badge badge-verified">✓ Verified Alumni</span>{% endif %}
     </p>
   </div>
-  <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+  <div class="page-actions">
     <a href="/community" class="btn btn-success btn-sm">🌍 World Map &amp; Leaderboard</a>
     <a href="/profile" class="btn btn-secondary btn-sm">Edit Smart Profile &amp; Privacy</a>
   </div>
@@ -44,19 +42,19 @@
 <div class="grid grid-4" style="margin-bottom: 1.5rem;">
   <div class="stat-box">
     <div><div class="stat-value" style="color: var(--primary);">{{ my_posted_jobs | length }}</div><div class="stat-label">Jobs &amp; Referrals</div></div>
-    <div style="font-size: 1.7rem;">💼</div>
+    <div class="stat-icon">💼</div>
   </div>
   <div class="stat-box">
     <div><div class="stat-value" style="color: var(--accent-green);">{{ my_slots | length }}</div><div class="stat-label">Mentorship Slots</div></div>
-    <div style="font-size: 1.7rem;">🗓️</div>
+    <div class="stat-icon">🗓️</div>
   </div>
   <div class="stat-box">
     <div><div class="stat-value" style="color: var(--primary);">{{ active_connections | length }}</div><div class="stat-label">Active Connections</div></div>
-    <div style="font-size: 1.7rem;">🤝</div>
+    <div class="stat-icon">🤝</div>
   </div>
   <div class="stat-box">
     <div><div class="stat-value" style="color: var(--accent-green);" data-notification-count="{{ current_user.id }}">{{ notifications | length }}</div><div class="stat-label">Unread Notices</div></div>
-    <div style="font-size: 1.7rem;">🔔</div>
+    <div class="stat-icon">🔔</div>
   </div>
 </div>
 
@@ -145,11 +143,11 @@
         <h2 class="card-title">Jobs &amp; Referrals Posted By You ({{ my_posted_jobs | length }})</h2>
       </div>
       {% if not my_posted_jobs %}
-        <p style="color: var(--text-muted); text-align: center; padding: 2rem;">You haven't posted any jobs yet.</p>
+        <div class="empty-state"><span class="empty-icon">💼</span>You haven't posted any jobs yet.</div>
       {% else %}
-        <div style="display: flex; flex-direction: column; gap: 1rem; max-height: 540px; overflow-y: auto;">
+        <div class="scroll-area">
           {% for j in my_posted_jobs %}
-            <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; background: #ffffff;">
+            <div class="card-item">
               <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                 <h4>{{ j.title }}</h4>
                 <div>
@@ -206,10 +204,11 @@
 
       <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem;">Your Slots ({{ my_slots | length }})</h3>
       {% if not my_slots %}
-        <p style="font-size: 0.85rem; color: var(--text-muted);">No mentorship slots created yet.</p>
+        <div class="empty-state"><span class="empty-icon">🗓️</span>No mentorship slots created yet.</div>
       {% else %}
+        <div class="list list-tight">
         {% for sl in my_slots %}
-          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 0.7rem; margin-bottom: 0.5rem; background: var(--bg-page);">
+          <div class="row-item tinted" style="flex-direction: column; align-items: stretch; gap: 0.35rem;">
             <div style="display: flex; justify-content: space-between;">
               <strong>{{ sl.topic }}</strong>
               <span class="badge badge-{{ 'accepted' if sl.status == 'booked' else 'pending' }}">{{ sl.status | title }}</span>
@@ -220,6 +219,7 @@
             {% endif %}
           </div>
         {% endfor %}
+        </div>
       {% endif %}
     </div>
 
@@ -228,11 +228,11 @@
         <h2 class="card-title">📄 Student Resume Review Requests ({{ resume_reviews | length }})</h2>
       </div>
       {% if not resume_reviews %}
-        <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No resume review requests yet.</p>
+        <div class="empty-state"><span class="empty-icon">📄</span>No resume review requests yet.</div>
       {% else %}
-        <div style="display: flex; flex-direction: column; gap: 0.85rem;">
+        <div class="list">
           {% for rr in resume_reviews %}
-            <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 0.85rem; background: var(--bg-page);">
+            <div class="row-item tinted" style="flex-direction: column; align-items: stretch; gap: 0.4rem;">
               <div style="display: flex; justify-content: space-between; margin-bottom: 0.3rem;">
                 <strong>{{ rr.student_name }}</strong>
                 <span class="badge badge-{{ 'accepted' if rr.status == 'reviewed' else 'pending' }}">{{ rr.status | title }}</span>
@@ -326,11 +326,11 @@
     </div>
 
     {% if not events %}
-      <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No upcoming events scheduled.</p>
+      <div class="empty-state"><span class="empty-icon">📅</span>No upcoming events scheduled.</div>
     {% else %}
       <div class="grid grid-2">
         {% for ev in events %}
-          <div style="border: 1px solid var(--border); border-radius: var(--radius); padding: 1.15rem; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;">
+          <div class="card-item" style="display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;">
             <div>
               <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.4rem;">
                 <h3 style="font-size: 1.08rem; font-weight: 700; color: var(--primary);">{{ ev.title }}</h3>
@@ -345,7 +345,7 @@
             </div>
 
             {% if ev.has_joined %}
-              <div style="background: var(--accent-green-light); border: 1px solid #c2dead; border-radius: var(--radius); padding: 0.75rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+              <div class="sub-card" style="background: var(--accent-green-light); border-color: #c2dead; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
                 <div>
                   <strong style="color: var(--accent-green-hover);">✅ RSVP Confirmed</strong>
                   <div style="font-size: 0.8rem;">Pass Code: <code>{{ ev.my_checkin_code }}</code></div>
@@ -381,23 +381,23 @@
       {% endif %}
     </div>
     {% if not notifications %}
-      <p style="color: var(--text-muted); text-align: center; padding: 2rem;">No active notifications.</p>
+      <div class="empty-state"><span class="empty-icon">🔔</span>No active notifications.</div>
     {% else %}
-      <div class="notification-list" data-user-id="{{ current_user.id }}" style="display: flex; flex-direction: column; gap: 0.85rem;">
+      <div class="notification-list" data-user-id="{{ current_user.id }}">
         {% for n in notifications %}
-          <div data-notification-id="{{ n.id }}" style="border-left: 4px solid var(--primary); background: var(--bg-page); padding: 1rem; border-radius: 0 var(--radius) var(--radius) 0; border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem;">
-              <strong style="font-size: 1.02rem; color: var(--primary);">{{ n.title }}</strong>
-              <small style="color: var(--text-muted);">{{ (n.created_at | string)[:16] }}</small>
+          <div data-notification-id="{{ n.id }}" class="notice-item">
+            <div class="row-between" style="margin-bottom: 0.3rem;">
+              <span class="notice-title">{{ n.title }}</span>
+              <small class="muted">{{ (n.created_at | string)[:16] }}</small>
             </div>
-            <p style="font-size: 0.9rem; margin-bottom: 0.35rem;">{{ n.content }}</p>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <small style="color: var(--text-muted);">From: <strong>{{ n.sender_name or 'HOD Admin' }}</strong></small>
+            <p>{{ n.content }}</p>
+            <div class="notice-foot">
+              <small class="muted">From: <strong>{{ n.sender_name or 'HOD Admin' }}</strong></small>
               <button type="button" class="btn btn-secondary btn-sm" data-mark-notification-read>Mark as read</button>
             </div>
           </div>
         {% endfor %}
-        <p data-notification-empty hidden style="color: var(--text-muted); text-align: center; padding: 1.5rem;">
+        <p data-notification-empty hidden class="center muted" style="padding: 1.5rem;">
           ✅ All notifications marked as read. Click <strong>Show Read</strong> above to view them again.
         </p>
       </div>
@@ -413,53 +413,60 @@
         <h2 class="card-title">💬 Active Connections ({{ active_connections | length }})</h2>
       </div>
       {% if not active_connections %}
-        <p style="color: var(--text-muted); text-align: center; padding: 1.5rem;">No active connections yet.</p>
+        <div class="empty-state"><span class="empty-icon">💬</span>No active connections yet.</div>
       {% else %}
-        <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+        <div class="list">
           {% for conn in active_connections %}
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius); background: #ffffff; gap: 0.5rem;">
-              <div style="display: flex; align-items: center; gap: 0.65rem;">
+            <div class="row-item">
+              <div class="row-main" style="display: flex; align-items: center; gap: 0.65rem;">
                 <span class="user-avatar-sm">{{ (conn.full_name[:1] | upper) if conn.full_name else '?' }}</span>
                 <div>
                   <strong>{{ conn.full_name }}</strong> <span class="badge badge-{{ conn.role }}">{{ conn.role }}</span>
-                  <div style="font-size: 0.78rem; color: var(--text-muted);">
+                  <div class="row-meta">
                     {{ conn.last_message[:50] if conn.last_message else (conn.roll_number or conn.email) }}
                   </div>
                 </div>
               </div>
-              <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
+              <div class="row-actions">
+                <a href="/chat/{{ conn.peer_id }}" class="btn btn-primary btn-sm">💬 Chat{% if conn.message_count %} ({{ conn.message_count }}){% endif %}</a>
+              </div>
             </div>
           {% endfor %}
         </div>
       {% endif %}
 
-      <div style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
-        <h3 style="font-size: 1rem; font-weight: 700; margin-bottom: 0.75rem;">📩 Pending Received Requests ({{ pending_requests | length }})</h3>
+      <div class="divider"></div>
+
+      <div class="section-head">
+        <h3>📩 Pending Received Requests ({{ pending_requests | length }})</h3>
+      </div>
         {% if not pending_requests %}
-          <p style="color: var(--text-muted); font-size: 0.88rem;">No incoming requests.</p>
+          <p class="muted text-sm">No incoming requests.</p>
         {% else %}
           {% for req in pending_requests %}
-            <div style="border: 1px solid #fed7aa; background-color: #fffaf0; border-radius: var(--radius); padding: 0.85rem; margin-bottom: 0.65rem;">
-              <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+            <div class="card-item mb-1" style="background: #fffaf0; border-color: #fed7aa;">
+              <div class="row-between" style="margin-bottom: 0.35rem;">
                 <span><strong>{{ req.sender_name }}</strong> <span class="badge badge-{{ req.sender_role }}">{{ req.sender_role }}</span></span>
-                <small style="color: var(--text-muted);">{{ (req.created_at | string)[:10] }}</small>
+                <small class="muted">{{ (req.created_at | string)[:10] }}</small>
               </div>
-              {% if req.initial_message %}<p style="font-size: 0.85rem; margin-bottom: 0.5rem;">"{{ req.initial_message }}"</p>{% endif %}
-              <div style="display: flex; gap: 0.5rem;">
+              {% if req.initial_message %}<p class="text-sm mb-1">"{{ req.initial_message }}"</p>{% endif %}
+              <div class="row-actions">
                 <form method="POST" action="/requests/respond" style="flex: 1;"><input type="hidden" name="request_id" value="{{ req.id }}"><input type="hidden" name="status" value="accepted"><button type="submit" class="btn btn-success btn-sm btn-block">Accept</button></form>
                 <form method="POST" action="/requests/respond" style="flex: 1;"><input type="hidden" name="request_id" value="{{ req.id }}"><input type="hidden" name="status" value="rejected"><button type="submit" class="btn btn-danger btn-sm btn-block">Decline</button></form>
               </div>
             </div>
           {% endfor %}
         {% endif %}
-      </div>
 
       {% if sent_requests %}
-        <div style="margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem;">
-          <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem;">📤 Sent Requests ({{ sent_requests | length }})</h3>
+        <div class="divider"></div>
+        <div class="section-head">
+          <h3>📤 Sent Requests ({{ sent_requests | length }})</h3>
+        </div>
+        <div class="list list-tight">
           {% for sr in sent_requests %}
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 0.45rem; font-size: 0.84rem;">
-              <span><strong>{{ sr.receiver_name }}</strong></span>
+            <div class="row-item">
+              <span class="text-sm"><strong>{{ sr.receiver_name }}</strong></span>
               <span class="badge badge-{{ sr.status }}">{{ sr.status | title }}</span>
             </div>
           {% endfor %}
@@ -472,12 +479,12 @@
         <h2 class="card-title">Connect with Admin &amp; Students</h2>
       </div>
       {% if admin_users %}
-        <div style="background: var(--primary-light); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.8rem; margin-bottom: 1rem;">
+        <div class="sub-card accent mb-2" style="background: var(--primary-light); border-color: #d3e4f4;">
           <strong style="color: var(--primary);">🏛️ Admin [HOD] Office</strong>
-          <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;">
+          <div class="list list-tight mt-1">
             {% for adm in admin_users %}
-              <div style="display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 0.5rem 0.7rem; border-radius: var(--radius); border: 1px solid var(--border);">
-                <div style="font-size: 0.85rem;"><strong>{{ adm.full_name }}</strong><br><small style="color: var(--text-muted);">{{ adm.email }}</small></div>
+              <div class="row-item" style="background: #ffffff;">
+                <div class="text-sm"><strong>{{ adm.full_name }}</strong><br><small class="muted">{{ adm.email }}</small></div>
                 {% if adm.user_id in connected_peer_ids %}
                   <a href="/chat/{{ adm.user_id }}" class="btn btn-primary btn-sm">Chat</a>
                 {% elif adm.user_id in pending_sent_peer_ids %}
@@ -495,12 +502,14 @@
         </div>
       {% endif %}
 
-      <h3 style="font-size: 0.95rem; font-weight: 700; margin-bottom: 0.6rem;">🎓 Fresher Students ({{ student_list | length }})</h3>
-      <div style="display: flex; flex-direction: column; gap: 0.65rem; max-height: 360px; overflow-y: auto;">
+      <div class="section-head">
+        <h3>🎓 Fresher Students ({{ student_list | length }})</h3>
+      </div>
+      <div class="scroll-area" style="max-height: 360px;">
         {% for s in student_list %}
-          <div style="padding: 0.7rem; border: 1px solid var(--border); border-radius: var(--radius);">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <div><strong>{{ s.full_name }}</strong><div style="font-size: 0.78rem; color: var(--text-muted);">Sem {{ s.current_semester or '1' }} &bull; {{ s.skills or 'Learning' }}</div></div>
+          <div class="row-item" style="flex-direction: column; align-items: stretch; gap: 0.4rem;">
+            <div class="row-between">
+              <div><strong>{{ s.full_name }}</strong><div class="row-meta">Sem {{ s.current_semester or '1' }} &bull; {{ s.skills or 'Learning' }}</div></div>
               {% if s.user_id in connected_peer_ids %}
                 <a href="/chat/{{ s.user_id }}" class="btn btn-primary btn-sm">💬 Chat</a>
               {% elif s.user_id in pending_sent_peer_ids %}
@@ -508,9 +517,9 @@
               {% endif %}
             </div>
             {% if s.user_id not in connected_peer_ids and s.user_id not in pending_sent_peer_ids %}
-              <form method="POST" action="/requests/send" style="display: flex; gap: 0.4rem; margin-top: 0.45rem;">
+              <form method="POST" action="/requests/send" class="input-row">
                 <input type="hidden" name="receiver_id" value="{{ s.user_id }}">
-                <input type="text" name="initial_message" class="form-control" style="font-size: 0.8rem; padding: 0.3rem 0.5rem;" placeholder="Optional mentorship message...">
+                <input type="text" name="initial_message" class="form-control" style="font-size: 0.8rem; padding: 0.35rem 0.6rem;" placeholder="Optional mentorship message...">
                 <button type="submit" class="btn btn-secondary btn-sm">Connect</button>
               </form>
             {% endif %}

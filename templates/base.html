@@ -12,7 +12,7 @@
   <nav class="navbar">
     <div class="nav-container">
       <a href="/" class="brand">
-        🎓 Alumni Portal
+        Alumni Portal
         {% if current_user %}
           <span class="brand-badge badge-{{ current_user.role }}">
             {{ current_user.role | upper }}
@@ -28,15 +28,15 @@
           <a href="/community" class="nav-item" data-i18n="nav_community">🌍 Community &amp; Map</a>
           <a href="/dashboard/{{ current_user.role }}#tab-notices" class="nav-item" id="navNoticesLink">
             🔔 <span data-i18n="nav_notices">Notices</span>
-            <span class="badge badge-pending" data-notification-count="{{ current_user.id }}" style="margin-left: 0.2rem; {% if not (nav_notifications_count is defined and nav_notifications_count > 0) %}display: none;{% endif %}">{{ nav_notifications_count if nav_notifications_count is defined else 0 }}</span>
+            <span class="badge badge-count" data-notification-count="{{ current_user.id }}" style="{% if not (nav_notifications_count is defined and nav_notifications_count > 0) %}display: none;{% endif %}">{{ nav_notifications_count if nav_notifications_count is defined else 0 }}</span>
           </a>
           <a href="/dashboard/{{ current_user.role }}#{{ 'tab-requests' if current_user.role == 'admin' else 'tab-network' }}" class="nav-item" id="navMessagesLink">
             💬 <span data-i18n="nav_messages">Messages</span>
-            <span class="badge badge-pending" data-pending-count style="margin-left: 0.2rem; {% if not (nav_pending_count is defined and nav_pending_count > 0) %}display: none;{% endif %}">{{ nav_pending_count if nav_pending_count is defined else 0 }}</span>
+            <span class="badge badge-count" data-pending-count style="{% if not (nav_pending_count is defined and nav_pending_count > 0) %}display: none;{% endif %}">{{ nav_pending_count if nav_pending_count is defined else 0 }}</span>
           </a>
           <a href="/profile" class="nav-item" data-i18n="nav_profile">My Profile</a>
 
-          <select id="langSelector" aria-label="Language" class="form-control" style="width: auto; padding: 0.28rem 0.5rem; font-size: 0.8rem;">
+          <select id="langSelector" aria-label="Language" class="form-control lang-select">
             <option value="en">EN</option>
             <option value="hi">हिन्दी</option>
             <option value="mr">मराठी</option>
@@ -53,7 +53,7 @@
           </div>
         {% else %}
           <a href="/" class="nav-item" data-i18n="nav_home">Home</a>
-          <select id="langSelector" aria-label="Language" class="form-control" style="width: auto; padding: 0.28rem 0.5rem; font-size: 0.8rem;">
+          <select id="langSelector" aria-label="Language" class="form-control lang-select">
             <option value="en">EN</option>
             <option value="hi">हिन्दी</option>
             <option value="mr">मराठी</option>
@@ -94,9 +94,10 @@
 
   <!-- Footer -->
   <footer>
-    <div style="max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; align-items: center;">
-      <span>&copy; {{ 2026 }} Alumni Tracking &amp; Networking Portal. All Rights Reserved.</span>
-      <span style="font-size: 0.8rem; color: #64748b;">Role Segregated &bull; Secure Hashed Passwords &bull; Verified Connection Messaging</span>
+    <div class="footer-inner">
+      <span class="footer-brand">🎓 Alumni Tracking &amp; Networking Portal</span>
+      <span class="footer-meta">Role Segregated &bull; Secure Hashed Passwords &bull; Verified Connection Messaging</span>
+      <span>&copy; {{ 2026 }} ASM College. All Rights Reserved.</span>
     </div>
   </footer>
 
@@ -225,6 +226,19 @@
         });
       }
 
+      // Highlight the active nav item for the current page
+      const markActiveNav = () => {
+        const path = window.location.pathname;
+        document.querySelectorAll(".nav-links .nav-item").forEach(item => {
+          const href = item.getAttribute("href") || "";
+          if (!href || href.startsWith("/dashboard/") && href.includes("#")) return;
+          const isHome = href === "/" && path === "/";
+          const isMatch = href !== "/" && path.startsWith(href.split("#")[0]);
+          item.classList.toggle("active", isHome || isMatch);
+        });
+      };
+      markActiveNav();
+
       const currentUserId = {{ current_user.id if current_user else 'null' }};
       const currentUserRole = {{ (current_user.role | tojson) if current_user else 'null' }};
       const lists = Array.from(document.querySelectorAll(".notification-list"));
@@ -245,7 +259,7 @@
         document.querySelectorAll(`[data-notification-count="${currentUserId}"]`).forEach(counter => {
           counter.textContent = unreadTotal;
           if (counter.closest(".nav-item")) {
-            counter.style.display = unreadTotal > 0 ? "inline-block" : "none";
+            counter.style.display = unreadTotal > 0 ? "inline-flex" : "none";
           }
         });
       };
@@ -330,7 +344,7 @@
             }
             document.querySelectorAll("[data-pending-count]").forEach(badge => {
               badge.textContent = data.pending_requests_count;
-              badge.style.display = data.pending_requests_count > 0 ? "inline-block" : "none";
+              badge.style.display = data.pending_requests_count > 0 ? "inline-flex" : "none";
             });
 
             if (baseline === null) {

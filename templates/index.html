@@ -5,8 +5,8 @@
 {% block content %}
 <!-- Hero Banner -->
 <section class="hero">
-  <div style="font-size: 2.75rem; margin-bottom: 0.5rem;">🎓</div>
-  <h1>Alumni Tracking &amp; Networking Portal</h1>
+  <span class="hero-eyebrow">🏛️ ASM College &bull; Alumni Network</span>
+  <h1>Alumni Tracking &amp; <em>Networking Portal</em></h1>
   <p>
     Connecting College Administration (HOD), Placed Alumni, and Fresher Students on one unified platform.
     Share career opportunities, join institutional events, and build verified mentorship connections.
@@ -15,6 +15,12 @@
     <a href="/login" class="btn btn-hero-light">Sign In to Portal →</a>
     <a href="/register/student" class="btn btn-hero-outline">Student Registration</a>
     <a href="/register/alumni" class="btn btn-hero-outline">Alumni Registration</a>
+  </div>
+  <div class="hero-trust">
+    <span><strong>3</strong> Role-based portals</span>
+    <span><strong>✓</strong> Verified message requests</span>
+    <span><strong>QR</strong> Event check-in passes</span>
+    <span><strong>EN · हिन्दी · मराठी</strong> Interface</span>
   </div>
 </section>
 
@@ -25,28 +31,28 @@
       <div class="stat-value" style="color: #1e40af;">{{ stats.alumni_count }}</div>
       <div class="stat-label">Placed Alumni</div>
     </div>
-    <div style="font-size: 1.8rem;">💼</div>
+    <div class="stat-icon">💼</div>
   </div>
   <div class="stat-box">
     <div>
       <div class="stat-value" style="color: #059669;">{{ stats.student_count }}</div>
       <div class="stat-label">Fresher Students</div>
     </div>
-    <div style="font-size: 1.8rem;">🎓</div>
+    <div class="stat-icon">🎓</div>
   </div>
   <div class="stat-box">
     <div>
       <div class="stat-value" style="color: #d97706;">{{ stats.jobs_count }}</div>
       <div class="stat-label">Job Openings</div>
     </div>
-    <div style="font-size: 1.8rem;">📢</div>
+    <div class="stat-icon">📢</div>
   </div>
   <div class="stat-box">
     <div>
       <div class="stat-value" style="color: #6b21a8;">{{ stats.events_count }}</div>
       <div class="stat-label">Campus Events</div>
     </div>
-    <div style="font-size: 1.8rem;">📅</div>
+    <div class="stat-icon">📅</div>
   </div>
 </section>
 
@@ -55,57 +61,80 @@
   <div class="card" style="margin-bottom: 0;">
     <div class="card-header">
       <h2 class="card-title">💼 Latest Job Opportunities</h2>
-      <a href="/login" style="font-size: 0.85rem;">Sign in to apply →</a>
+      <a href="/login" class="chip">Sign in to apply →</a>
     </div>
     {% if recent_jobs %}
-      {% for job in recent_jobs %}
-        <div class="highlight-item">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <strong>{{ job.title }}</strong>
-            <span class="badge badge-alumni">{{ job.job_type }}</span>
+      <div class="list">
+        {% for job in recent_jobs %}
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">{{ job.title }}</div>
+              <div class="row-meta">{{ job.company }} &bull; {{ job.location or 'On-site' }}</div>
+            </div>
+            <div class="row-actions">
+              <span class="badge badge-alumni">{{ job.job_type }}</span>
+            </div>
           </div>
-          <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
-            {{ job.company }} &bull; {{ job.location or 'On-site' }}
-          </div>
-        </div>
-      {% endfor %}
+        {% endfor %}
+      </div>
     {% else %}
-      <p style="color: var(--text-muted); font-size: 0.9rem;">No job postings yet. Alumni and HOD can post openings after signing in.</p>
+      <div class="empty-state">
+        <span class="empty-icon">💼</span>
+        No job postings yet. Alumni and HOD can post openings after signing in.
+      </div>
     {% endif %}
   </div>
 
   <div class="card" style="margin-bottom: 0;">
     <div class="card-header">
       <h2 class="card-title">📅 Upcoming Events</h2>
-      <a href="/login" style="font-size: 0.85rem;">Sign in to join →</a>
+      <a href="/login" class="chip">Sign in to join →</a>
     </div>
     {% if recent_events %}
-      {% for ev in recent_events %}
-        <div class="highlight-item">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
-            <strong>{{ ev.title }}</strong>
-            <span class="badge badge-student">{{ ev.category }}</span>
+      <div class="list">
+        {% for ev in recent_events %}
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">{{ ev.title }}</div>
+              <div class="row-meta">{{ ev.event_date }} at {{ ev.event_time }} &bull; {{ ev.venue }}</div>
+            </div>
+            <div class="row-actions">
+              <span class="badge badge-student">{{ ev.category }}</span>
+            </div>
           </div>
-          <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.2rem;">
-            {{ ev.event_date }} at {{ ev.event_time }} &bull; {{ ev.venue }}
-          </div>
-        </div>
-      {% endfor %}
+        {% endfor %}
+      </div>
     {% else %}
-      <p style="color: var(--text-muted); font-size: 0.9rem;">No upcoming events scheduled yet. HOD can publish events from the Admin panel.</p>
+      <div class="empty-state">
+        <span class="empty-icon">📅</span>
+        No upcoming events scheduled yet. HOD can publish events from the Admin panel.
+      </div>
     {% endif %}
   </div>
 </section>
 
 <!-- How It Works / Key Features -->
-<section class="card" style="background: #f8fafc; border-left: 4px solid var(--primary);">
-  <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 0.65rem;">
-    🛡️ How the Portal Works
-  </h3>
-  <ul style="padding-left: 1.25rem; font-size: 0.92rem; color: #475569; line-height: 1.85;">
-    <li><strong>Unified Role-Based Login:</strong> Enter your email and password once — you are automatically routed to your Admin (HOD), Alumni, or Student dashboard.</li>
-    <li><strong>Verified Message Requests:</strong> Direct chat stays locked until a formal message request is explicitly accepted by the receiver.</li>
-    <li><strong>Jobs, Events &amp; Mentorship:</strong> Placed alumni and HOD share job drives and events, while fresher students apply, RSVP, and request mentorship.</li>
-  </ul>
+<section class="card" style="margin-bottom: 0;">
+  <div class="card-header">
+    <h2 class="card-title">🛡️ How the Portal Works</h2>
+    <span class="card-sub">Three steps, one unified platform</span>
+  </div>
+  <div class="feature-grid">
+    <div class="feature-card" style="box-shadow: none;">
+      <span class="feature-num">1</span>
+      <h3>Unified Role-Based Login</h3>
+      <p>Enter your email and password once — you are automatically routed to your Admin (HOD), Alumni, or Student dashboard.</p>
+    </div>
+    <div class="feature-card" style="box-shadow: none;">
+      <span class="feature-num">2</span>
+      <h3>Verified Message Requests</h3>
+      <p>Direct chat stays locked until a formal message request is explicitly accepted by the receiver.</p>
+    </div>
+    <div class="feature-card" style="box-shadow: none;">
+      <span class="feature-num">3</span>
+      <h3>Jobs, Events &amp; Mentorship</h3>
+      <p>Placed alumni and HOD share job drives and events, while fresher students apply, RSVP, and request mentorship.</p>
+    </div>
+  </div>
 </section>
 {% endblock %}
