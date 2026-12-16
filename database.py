@@ -550,7 +550,8 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     return dict(user) if user else None
 
 
-def create_user(email: str, password_hash: str, role: str, full_name: str, approval_status: str = "approved") -> int:
+def create_user(email: str, password_hash: str, role: str, full_name: str, approval_status: str = "approved",
+                is_active: bool = True) -> int:
     if USE_SUPABASE_API:
         res = _sb_strip_missing_col("users", "insert", {
             "email": email.strip().lower(),
@@ -558,14 +559,15 @@ def create_user(email: str, password_hash: str, role: str, full_name: str, appro
             "role": role,
             "full_name": full_name.strip(),
             "approval_status": approval_status,
+            "is_active": is_active,
         })
         return res.data[0]["id"]
     conn = get_db_connection()
     cursor = conn.cursor()
     user_id = _insert_id(
         cursor,
-        "INSERT INTO users (email, password_hash, role, full_name, approval_status) VALUES (?, ?, ?, ?, ?)",
-        (email.strip().lower(), password_hash, role, full_name.strip(), approval_status)
+        "INSERT INTO users (email, password_hash, role, full_name, approval_status, is_active) VALUES (?, ?, ?, ?, ?, ?)",
+        (email.strip().lower(), password_hash, role, full_name.strip(), approval_status, 1 if is_active else 0)
     )
     conn.commit()
     conn.close()
@@ -581,6 +583,26 @@ def set_user_approval_status(user_id: int, status: str) -> bool:
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("UPDATE users SET approval_status = ? WHERE id = ?", (status, user_id))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def activate_user(user_id: int) -> bool:
+    """Activates an account after its owner proved email ownership via OTP
+    (used by the protected admin provisioning flow). Sets is_active + approved;
+    approval_status is stripped automatically if that column is not migrated yet."""
+    if USE_SUPABASE_API:
+        res = _sb_strip_missing_col(
+            "users", "update",
+            {"is_active": True, "approval_status": "approved"},
+            "id", user_id,
+        )
+        return bool(res and res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE users SET is_active = 1, approval_status = 'approved' WHERE id = ?", (user_id,))
     ok = cur.rowcount > 0
     conn.commit()
     conn.close()
@@ -1645,6 +1667,84 @@ def consume_password_reset(email: str, reset_code: str, new_password_hash: str) 
     return None
 
 
+# ----------------- Email OTPs (centralised verification service) -----------------
+# Table: email_otps — see sql/supabase_schema.sql. When the migration has not
+# been applied yet, otp_service.py transparently falls back to the cache.
+
+_OTP_TABLE_OK: Optional[bool] = None
+
+
+def otp_table_available() -> bool:
+    """Probes (once) whether the email_otps table exists in Supabase."""
+    global _OTP_TABLE_OK
+    if not USE_SUPABASE_API:
+        return False
+    if _OTP_TABLE_OK is None:
+        try:
+            _sb().table("email_otps").select("id").limit(1).execute()
+            _OTP_TABLE_OK = True
+            logger.info("Supabase table email_otps found — OTP codes persisted in database.")
+        except Exception:
+            _OTP_TABLE_OK = False
+            logger.info(
+                "Optional Supabase schema object missing (email_otps). "
+                "Run sql/supabase_schema.sql — using cache storage for OTPs."
+            )
+    return _OTP_TABLE_OK
+
+
+def _iso_to_epoch(value: Any) -> int:
+    from datetime import datetime as _dt
+    try:
+        return int(_dt.fromisoformat(str(value).replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return 0
+
+
+def _otp_row_to_rec(row: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "code_hash": row.get("code_hash", ""),
+        "attempts": int(row.get("attempts") or 0),
+        "created": _iso_to_epoch(row.get("created_at")),
+        "expires": _iso_to_epoch(row.get("expires_at")),
+        "context": row.get("context") or {},
+        "user_id": row.get("user_id"),
+    }
+
+
+def otp_replace(email: str, purpose: str, rec: Dict[str, Any]) -> None:
+    """Stores the (single active) OTP record for an email+purpose. Raises on failure."""
+    from datetime import datetime as _dt, timezone as _tz
+    payload = {
+        "email": email,
+        "purpose": purpose,
+        "code_hash": rec.get("code_hash", ""),
+        "attempts": int(rec.get("attempts") or 0),
+        "context": rec.get("context") or {},
+        "user_id": rec.get("user_id"),
+        "expires_at": _dt.fromtimestamp(int(rec.get("expires", 0)), tz=_tz.utc).isoformat(),
+    }
+    # One active code per (email, purpose): clear the old row first
+    _sb().table("email_otps").delete().eq("email", email).eq("purpose", purpose).execute()
+    _sb().table("email_otps").insert(payload).execute()
+
+
+def otp_latest(email: str, purpose: str) -> Optional[Dict[str, Any]]:
+    rows = (_sb().table("email_otps").select("*")
+            .eq("email", email).eq("purpose", purpose)
+            .order("created_at", desc=True).limit(1).execute().data)
+    return _otp_row_to_rec(rows[0]) if rows else None
+
+
+def otp_bump_attempts(email: str, purpose: str, attempts: int) -> None:
+    _sb().table("email_otps").update({"attempts": attempts}) \
+        .eq("email", email).eq("purpose", purpose).execute()
+
+
+def otp_delete(email: str, purpose: str) -> None:
+    _sb().table("email_otps").delete().eq("email", email).eq("purpose", purpose).execute()
+
+
 # ----------------- Career Timeline -----------------
 
 def add_timeline_item(user_id: int, title: str, organization: str, kind: str, start_year: str, end_year: str, description: str) -> int:
@@ -2134,8 +2234,8 @@ def get_gamification_stats() -> Tuple[Dict[int, int], Dict[int, int]]:
     conn_counts: Dict[int, int] = {}
     att_counts: Dict[int, int] = {}
     if USE_SUPABASE_API:
-        reqs = _sb().table("message_requests").select("sender_id,receiver_id").eq("status", "accepted").execute().data or []
-        parts = _sb().table("event_participants").select("user_id,attendance_status").execute().data or []
+        reqs = _sb_safe(lambda: _sb().table("message_requests").select("sender_id,receiver_id").eq("status", "accepted").execute().data, []) or []
+        parts = _sb_safe(lambda: _sb().table("event_participants").select("user_id,attendance_status").execute().data, []) or []
     else:
         conn = get_db_connection()
         reqs = [dict(r) for r in conn.execute("SELECT sender_id, receiver_id FROM message_requests WHERE status = 'accepted'").fetchall()]

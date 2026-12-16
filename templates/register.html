@@ -24,6 +24,42 @@
     {% endif %}
     <div id="registerValidationError" class="alert alert-danger" style="display: none; font-size: 0.88rem; margin-bottom: 1rem;"></div>
 
+    {% if otp_step %}
+    <!-- STEP 2: EMAIL OTP VERIFICATION -->
+    <div class="alert alert-info" style="font-size: 0.88rem; margin-bottom: 1rem;">
+      <span>📧 We sent a 6-digit verification code to <strong>{{ otp_email }}</strong>. Enter it below to confirm your account.</span>
+    </div>
+    {% if demo_otp %}
+      <div class="alert alert-warning" style="font-size: 0.88rem; margin-bottom: 1rem;">
+        <span>⚠️ Email sending is not configured yet (set <code>BREVO_API_KEY</code> in <code>.env</code>). Your code is: <strong>{{ demo_otp }}</strong></span>
+      </div>
+    {% endif %}
+    <form method="POST" action="/register/{{ role }}/verify" id="otpForm">
+      <input type="hidden" name="email" value="{{ otp_email }}">
+      <div class="form-group">
+        <label class="form-label" for="otp_code">Verification Code</label>
+        <input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+               id="otp_code" name="otp_code" class="form-control"
+               placeholder="6-digit code" autocomplete="one-time-code" required
+               style="letter-spacing: 0.4em; text-align: center; font-size: 1.25rem; font-weight: 700;" autofocus>
+        <div class="form-help">Valid for 5 minutes. Check your inbox (and spam folder).</div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" style="margin-top: 1rem;">
+        Verify &amp; Create {{ role_title }} Account
+      </button>
+    </form>
+    <div style="margin-top: 1.25rem; text-align: center; font-size: 0.88rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; flex-wrap: wrap;">
+      <form method="POST" action="/register/{{ role }}/resend" style="display: inline;">
+        <input type="hidden" name="email" value="{{ otp_email }}">
+        <button type="submit" class="btn btn-secondary btn-sm" id="resendBtn" disabled>
+          <span id="resendLabel">Resend code (60s)</span>
+        </button>
+      </form>
+      <a href="/register/{{ role }}" style="font-weight: 600;">← Use a different email</a>
+    </div>
+
+    {% else %}
+    <!-- STEP 1: REGISTRATION FORM -->
     <form method="POST" action="/register/{{ role }}" id="registerForm" novalidate>
       <div class="form-group">
         <label class="form-label" for="full_name">Full Name</label>
@@ -74,6 +110,7 @@
         Create {{ role_title }} Account
       </button>
     </form>
+    {% endif %}
 
     <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); text-align: center; font-size: 0.88rem;">
       <span style="color: var(--text-muted);">Already registered?</span>
@@ -101,6 +138,23 @@
       confirmHintId: "registerConfirmHint",
       errorBoxId: "registerValidationError"
     });
+
+    // Resend-code cooldown (server enforces the same 60s limit)
+    const resendBtn = document.getElementById("resendBtn");
+    if (resendBtn) {
+      let left = 60;
+      const label = document.getElementById("resendLabel");
+      const timer = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(timer);
+          resendBtn.disabled = false;
+          label.textContent = "Resend code";
+        } else {
+          label.textContent = "Resend code (" + left + "s)";
+        }
+      }, 1000);
+    }
   });
 </script>
 {% endblock %}

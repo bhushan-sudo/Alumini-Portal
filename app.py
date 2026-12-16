@@ -1,6 +1,6 @@
 import asyncio
-from fastapi import FastAPI, Request, Form, Cookie, UploadFile, File, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi import FastAPI, Request, Form, Cookie, UploadFile, File, HTTPException, Body
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
@@ -14,11 +14,27 @@ import shutil
 import tempfile
 import database as db
 import services
-from auth import hash_password, verify_password, create_session_token, decode_session_token
+import otp_service
+from auth import hash_password, verify_password, create_session_token, decode_session_token, needs_rehash
+from cache import cache
 
 # ─── App Init ───────────────────────────────────────────────────────────────
 app = FastAPI(title="Alumni Tracking & Networking Portal")
 logger = logging.getLogger(__name__)
+
+
+# ─── Cache invalidation: any write bumps the cache namespace ────────────────
+@app.middleware("http")
+async def cache_invalidation_middleware(request: Request, call_next):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        cache.bump()
+    return await call_next(request)
+
+
+@app.get("/health")
+async def health():
+    """Health probe used by uptime monitors / load balancers."""
+    return {"status": "ok", "cache": cache.backend, "time": datetime.now(timezone.utc).isoformat()}
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IS_WRITABLE = os.access(BASE_DIR, os.W_OK) and not os.environ.get("VERCEL")
@@ -248,6 +264,129 @@ async def index(request: Request):
 
 # ─── Registration ─────────────────────────────────────────────────────────────
 
+# ─── Shared auth & verification helpers (form routes + JSON APIs) ────────────
+
+def authenticate_user(email: str, password: str):
+    """Backend login check shared by POST /login and POST /api/auth/login.
+    Returns (user, None) on success or (None, error_message)."""
+    user = db.get_user_by_email((email or "").strip())
+    if not user:
+        return None, "No account found with that email address."
+
+    if not verify_password(user["password_hash"], password):
+        return None, "Incorrect password. Please try again."
+
+    # Transparently upgrade legacy PBKDF2 hashes to bcrypt on successful login
+    if needs_rehash(user["password_hash"]):
+        try:
+            db.update_user_password(user["id"], hash_password(password))
+        except Exception:
+            logger.warning("Could not upgrade password hash for user %s", user["id"])
+
+    # Only role-valid institutional/Gmail addresses may sign in (admins exempt)
+    if user["role"] != "admin":
+        email_err = services.validate_role_email(user["role"], user["email"])
+        if email_err:
+            return None, (
+                "This account's email does not meet the current verification policy "
+                "(students: mca2026.*@asmedu.org, alumni: valid @gmail.com). "
+                "Please register again with a valid address.")
+
+    # Email-ownership gate: admin accounts stay inactive until their OTP is verified
+    if not user.get("is_active", True):
+        if user["role"] == "admin":
+            return None, ("Your admin account email is not verified. Enter the OTP sent to your "
+                          "inbox at /verify-email to activate this account.")
+        return None, "This account has been deactivated. Please contact the administrator."
+
+    approval = user.get("approval_status", "approved")
+    if approval == "pending":
+        if user["role"] == "admin":
+            return None, ("Your admin account email is not verified. Enter the OTP sent to your "
+                          "inbox at /verify-email to activate this account.")
+        return None, "Your registration is pending Admin [HOD] approval. Please wait for verification."
+    if approval == "rejected":
+        return None, "Your registration was declined by the Administration."
+
+    return user, None
+
+
+def send_otp_email(email: str, purpose: str, code: str, name: str = "", role: str = "") -> bool:
+    """Delivers an OTP through the shared Brevo/SMTP email service. True = delivered."""
+    minutes = max(1, otp_service.OTP_TTL_SECONDS // 60)
+    if purpose == "reset":
+        subject = "ASM Alumni Portal - Password Reset Code"
+        body = (f"Hello {name or 'there'},\n\nYour 6-digit password reset code is: {code}\n"
+                f"Valid for {minutes} minutes.\n\n"
+                f"If you did not request this, ignore this email.")
+    elif purpose == "admin_create":
+        subject = "ASM Alumni Portal - Admin Account Verification Code"
+        body = (f"Hello {name or 'Administrator'},\n\nYour admin account email verification code is: {code}\n"
+                f"Valid for {minutes} minutes. Enter it at /verify-email to activate the account.\n\n"
+                f"If you did not expect an admin account, ignore this email.")
+    else:
+        subject = f"ASM Alumni Portal - {ROLE_TITLES.get(role, 'Account')} Registration Code"
+        body = (f"Hello {name or 'there'},\n\nYour registration verification code is: {code}\n\n"
+                f"This code expires in {minutes} minutes. If you did not request this, ignore this email.")
+    return services.send_email_notification(email, subject, body)
+
+
+def begin_registration(role: str, full_name: str, email: str, password: str, confirm_password: str):
+    """Validation + duplicate check + OTP issue + email. Shared by
+    POST /register/{role} (web) and POST /api/student|alumni/register (JSON).
+    Returns (error, info); info = {email, delivered, demo_code}."""
+    validation_err = services.validate_registration_input(role, full_name, email, password, confirm_password)
+    if validation_err:
+        return validation_err, None
+    if db.get_user_by_email(email):
+        return "An account with this email already exists. Please login instead.", None
+
+    clean_email = email.strip().lower()
+    code, err = otp_service.issue(clean_email, "register", context={
+        "role": role,
+        "full_name": full_name.strip(),
+        "email": clean_email,
+        "password_hash": hash_password(password),
+    })
+    if err:
+        return err, None
+
+    delivered = send_otp_email(clean_email, "register", code, name=full_name.strip(), role=role)
+    logger.info("Registration OTP for %s (email_sent=%s)", clean_email, delivered)
+    return None, {"email": clean_email, "delivered": delivered,
+                  "demo_code": None if delivered else code}
+
+
+def complete_registration(context: dict):
+    """Creates the account after successful OTP verification. Shared by
+    POST /register/{role}/verify (web) and POST /api/email/verify-otp (JSON).
+    Returns (error, user_id)."""
+    try:
+        user_id = db.create_user(context["email"], context["password_hash"], context["role"],
+                                 context["full_name"], approval_status="pending")
+        db.upsert_profile(user_id, {})
+        db.log_audit(user_id, "REGISTER_OTP_VERIFIED",
+                     f"{context['role']} registration verified via email OTP")
+    except Exception as e:
+        logger.exception("Could not create account after OTP verification")
+        return f"Registration failed. ({str(e)[:60]})", None
+    return None, user_id
+
+
+def render_otp_step(request: Request, role: str, full_name: str, otp_email: str,
+                    delivered: bool, demo_code: Optional[str], error: Optional[str] = None):
+    """Renders the OTP entry step of the registration page."""
+    return templates.TemplateResponse("register.html", {
+        "request": request, "role": role,
+        "role_title": ROLE_TITLES[role],
+        "current_user": None, "current_user_profile": None,
+        "prefill_name": full_name, "prefill_email": otp_email,
+        "error": error,
+        "otp_step": True, "otp_email": otp_email, "otp_sent": delivered,
+        "demo_otp": demo_code,
+    })
+
+
 @app.get("/register/{role}", response_class=HTMLResponse)
 def register_page(request: Request, role: str):
     if role not in ROLE_TITLES:
@@ -292,23 +431,112 @@ def register_submit(
             "error": msg
         })
 
-    validation_err = services.validate_registration_input(role, full_name, email, password, confirm_password)
+    error, info = begin_registration(role, full_name, email, password, confirm_password)
+    if error:
+        return render_error(error)
+
+    return render_otp_step(request, role, full_name.strip(), info["email"],
+                           info["delivered"], info["demo_code"])
+
+
+@app.post("/register/{role}/verify", response_class=HTMLResponse)
+def register_verify(
+    request: Request, role: str,
+    otp_code: str = Form(...),
+    email: str = Form(...),
+):
+    if role not in ROLE_TITLES or role == "admin":
+        return RedirectResponse("/?error=Invalid+role", status_code=303)
+    clean_email = (email or "").strip().lower()
+
+    ok, reason, data = otp_service.verify(clean_email, "register", otp_code)
+    ctx = data.get("context") or {}
+
+    def render_otp_error(msg: str):
+        return render_otp_step(request, role, ctx.get("full_name", ""), clean_email,
+                               True, None, error=msg)
+
+    if not ok:
+        return render_otp_error(otp_service.reason_message(reason, data))
+
+    # OTP verified → create the account (email ownership proven)
+    err, _user_id = complete_registration(ctx)
+    if err:
+        return render_otp_error(err)
+
+    return redirect_with_msg("/login", "Registration+verified!+Await+Admin+approval+to+sign+in.")
+
+
+@app.post("/register/{role}/resend", response_class=HTMLResponse)
+def register_resend(
+    request: Request, role: str,
+    email: str = Form(...),
+):
+    """Issues a fresh registration OTP (cooldown/rate-limited by otp_service)."""
+    if role not in ROLE_TITLES or role == "admin":
+        return RedirectResponse("/?error=Invalid+role", status_code=303)
+    clean_email = (email or "").strip().lower()
+
+    code, err = otp_service.issue(clean_email, "register", context=None)  # keeps prior context
+    if err:
+        if err.startswith(("Please wait", "Too many")):
+            # Still inside the cooldown → stay on the OTP step
+            ctx = otp_service.peek_context(clean_email, "register")
+            return render_otp_step(request, role, ctx.get("full_name", ""), clean_email,
+                                   True, None, error=err)
+        # Original code expired → back to the registration form
+        return templates.TemplateResponse("register.html", {
+            "request": request, "role": role, "role_title": ROLE_TITLES[role],
+            "current_user": None, "current_user_profile": None,
+            "prefill_name": "", "prefill_email": clean_email,
+            "error": err,
+        })
+
+    ctx = otp_service.peek_context(clean_email, "register")
+    delivered = send_otp_email(clean_email, "register", code,
+                               name=ctx.get("full_name", ""), role=ctx.get("role", role))
+    return render_otp_step(request, role, ctx.get("full_name", ""), clean_email,
+                           delivered, None if delivered else code)
+
+
+def provision_admin(full_name: str, email: str, password: str, confirm_password: str,
+                    actor_id: Optional[int] = None):
+    """Protected admin provisioning: creates an INACTIVE admin account and emails
+    an ownership OTP to it. The account only becomes usable after the code is
+    entered at /verify-email (or POST /api/email/verify-otp). Shared by the
+    admin-dashboard form and POST /api/admin/create.
+    Returns (error, info); info = {email, delivered, demo_code, user_id}."""
+    validation_err = services.validate_registration_input("admin", full_name, email, password, confirm_password)
     if validation_err:
-        return render_error(validation_err)
+        return validation_err, None
+    if db.get_user_by_email(email):
+        return "An account with that email already exists.", None
 
-    existing = db.get_user_by_email(email)
-    if existing:
-        return render_error("An account with this email already exists. Please login instead.")
-
-    hashed = hash_password(password)
+    clean_email = email.strip().lower()
     try:
-        user_id = db.create_user(email, hashed, role, full_name, approval_status="pending")
-        db.upsert_profile(user_id, {})
-        db.log_audit(user_id, "REGISTER_PENDING", f"{role} registration submitted: {email.strip().lower()}")
-    except Exception as e:
-        return render_error(f"Registration failed. Please try a different email. ({str(e)[:60]})")
+        admin_id = db.create_user(clean_email, hash_password(password), "admin", full_name,
+                                  approval_status="pending", is_active=False)
+        db.upsert_profile(admin_id, {})
+    except Exception:
+        logger.exception("Could not create admin account.")
+        return "Could not create admin account. Please check the details and try again.", None
 
-    return redirect_with_msg("/login", "Registration+submitted!+Await+Admin+approval+to+sign+in.")
+    code, err = otp_service.issue(clean_email, "admin_create",
+                                  context={"user_id": admin_id}, user_id=admin_id)
+    if err:
+        # Roll back — an unverifiable admin account must not linger
+        try:
+            db.delete_user(admin_id)
+        except Exception:
+            logger.exception("Rollback of unverified admin %s failed", admin_id)
+        return err, None
+
+    delivered = send_otp_email(clean_email, "admin_create", code, name=full_name.strip())
+    db.log_audit(actor_id or admin_id, "ADMIN_CREATED",
+                 f"Created admin account {clean_email} (email_sent={delivered})")
+    logger.info("Admin provisioning OTP for %s (email_sent=%s)", clean_email, delivered)
+    return None, {"email": clean_email, "delivered": delivered,
+                  "demo_code": None if delivered else code, "user_id": admin_id}
 
 
 @app.post("/admin/users/create")
@@ -323,21 +551,15 @@ def admin_create_user(
     if not user or user["role"] != "admin":
         return RedirectResponse("/login?error=Access+denied.", status_code=303)
 
-    validation_err = services.validate_registration_input("admin", full_name, email, password, confirm_password)
-    if validation_err:
-        return admin_accounts_redirect(validation_err.replace(" ", "+"), "error")
-    if db.get_user_by_email(email):
-        return admin_accounts_redirect("An+account+with+that+email+already+exists.", "error")
+    error, info = provision_admin(full_name, email, password, confirm_password, actor_id=user["id"])
+    if error:
+        return admin_accounts_redirect(error.replace(" ", "+"), "error")
 
-    try:
-        admin_id = db.create_user(email, hash_password(password), "admin", full_name, approval_status="approved")
-        db.upsert_profile(admin_id, {})
-        db.log_audit(user["id"], "ADMIN_CREATED", f"Created admin account {email.strip().lower()}")
-    except Exception:
-        logger.exception("Could not create admin account.")
-        return admin_accounts_redirect("Could+not+create+admin+account.+Please+check+the+details+and+try+again.", "error")
-
-    return admin_accounts_redirect("Admin+account+created+successfully.")
+    msg = "Admin+account+created.+Verification+code+sent+to+the+new+admin's+email+at+/verify-email."
+    if not info["delivered"]:
+        msg = (f"Admin+account+created.+Email+not+configured+-+share+this+code+with+the+new+admin+"
+               f"at+/verify-email:+{info['demo_code']}")
+    return admin_accounts_redirect(msg)
 
 
 # ─── Unified Login ────────────────────────────────────────────────────────────
@@ -371,18 +593,9 @@ def login_submit(
             "success_msg": None,
         })
 
-    user = db.get_user_by_email(email)
-    if not user:
-        return render_error("No account found with that email address.", email)
-
-    if not verify_password(user["password_hash"], password):
-        return render_error("Incorrect password. Please try again.", email)
-
-    approval = user.get("approval_status", "approved")
-    if approval == "pending":
-        return render_error("Your registration is pending Admin [HOD] approval. Please wait for verification.", email)
-    if approval == "rejected":
-        return render_error("Your registration was declined by the Administration.", email)
+    user, error = authenticate_user(email, password)
+    if error:
+        return render_error(error, email)
 
     # Auto-detect role and route to the correct dashboard
     role = user["role"]
@@ -426,21 +639,27 @@ def forgot_password_submit(request: Request, email: str = Form(...)):
             "error": "No registered account found with that email address.", "success_msg": None,
         })
 
-    code = str(100000 + secrets.randbelow(900000))
-    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
-    db.create_password_reset(user["id"], code, expires_at)
-    sent = services.send_email_notification(
-        clean_email,
-        "ASM Alumni Portal - Password Reset Code",
-        f"Hello {user['full_name']},\n\nYour 6-digit password reset code is: {code}\nValid for 15 minutes."
-    )
+    # Reset OTPs live in the centralised otp_service (5 min, hashed, rate-limited)
+    code, err = otp_service.issue(clean_email, "reset",
+                                  context={"user_id": user["id"]}, user_id=user["id"])
+    if err:
+        # Cooldown/rate-limit while a code is still active → stay on the code-entry step
+        step = "reset" if err.startswith(("Please wait", "Too many")) else "request"
+        return templates.TemplateResponse("forgot_password.html", {
+            "request": request, "current_user": None, "current_user_profile": None,
+            "step": step, "email": clean_email, "demo_code": None,
+            "error": err, "success_msg": None,
+        })
+
+    sent = send_otp_email(clean_email, "reset", code, name=user["full_name"])
     db.log_audit(user["id"], "PASSWORD_RESET_REQUEST", f"Requested reset code (email_sent={sent})")
+    minutes = max(1, otp_service.OTP_TTL_SECONDS // 60)
     return templates.TemplateResponse("forgot_password.html", {
         "request": request, "current_user": None, "current_user_profile": None,
         "step": "reset", "email": clean_email,
         "demo_code": None if sent else code,
         "error": None,
-        "success_msg": "Reset code sent to your email!" if sent else "Verification code generated below (valid 15 minutes).",
+        "success_msg": "Reset code sent to your registered email!" if sent else f"Verification code generated below (valid {minutes} minutes).",
     })
 
 
@@ -452,12 +671,11 @@ def reset_password_submit(
     new_password: str = Form(...),
     confirm_password: str = Form(...),
 ):
-    dummy_user = db.get_user_by_email(email)
-    role_for_check = dummy_user["role"] if dummy_user else "admin"
     # Validate password strength cleanly using shared helper
+    check_user = db.get_user_by_email(email)
     val_err = services.validate_registration_input(
-        role_for_check,
-        dummy_user["full_name"] if dummy_user else "Portal User",
+        check_user["role"] if check_user else "alumni",
+        check_user["full_name"] if check_user else "Portal User",
         email,
         new_password,
         confirm_password,
@@ -469,16 +687,313 @@ def reset_password_submit(
             "error": val_err, "success_msg": None,
         })
 
-    err = db.consume_password_reset(email, reset_code, hash_password(new_password))
-    if err:
+    # Consume the reset code via the centralised otp_service (single-use)
+    clean_email = email.strip().lower()
+
+    def reset_error(msg: str):
         return templates.TemplateResponse("forgot_password.html", {
             "request": request, "current_user": None, "current_user_profile": None,
-            "step": "reset", "email": email.strip().lower(), "demo_code": None,
-            "error": err, "success_msg": None,
+            "step": "reset", "email": clean_email, "demo_code": None,
+            "error": msg, "success_msg": None,
         })
-    if dummy_user:
-        db.log_audit(dummy_user["id"], "PASSWORD_RESET_SUCCESS", "Password updated via reset code")
+
+    ok, reason, data = otp_service.verify(clean_email, "reset", reset_code)
+    if not ok:
+        return reset_error(otp_service.reason_message(reason, data, kind="reset"))
+
+    ctx = data.get("context") or {}
+    uid = ctx.get("user_id")
+    if not check_user or check_user["id"] != uid:
+        return reset_error("Reset code does not match this email address.")
+
+    db.update_user_password(uid, hash_password(new_password))
+    db.log_audit(uid, "PASSWORD_RESET_SUCCESS", "Password updated via reset code")
     return redirect_with_msg("/login", "Password+updated+successfully!+Please+sign+in.")
+
+
+# ─── Email Ownership Verification (protected admin provisioning) ──────────────
+
+def _render_verify_email(request: Request, email: str = "", error: Optional[str] = None,
+                         success_msg: Optional[str] = None):
+    return templates.TemplateResponse("verify_email.html", {
+        "request": request, "current_user": None, "current_user_profile": None,
+        "email": email, "error": error, "success_msg": success_msg,
+    })
+
+
+@app.get("/verify-email", response_class=HTMLResponse)
+def verify_email_page(request: Request):
+    return _render_verify_email(
+        request,
+        email=request.query_params.get("email", ""),
+        error=request.query_params.get("error"),
+        success_msg=request.query_params.get("success"),
+    )
+
+
+@app.post("/verify-email", response_class=HTMLResponse)
+def verify_email_submit(request: Request, email: str = Form(...), otp_code: str = Form(...)):
+    clean_email = (email or "").strip().lower()
+    ok, reason, data = otp_service.verify(clean_email, "admin_create", otp_code)
+    if not ok:
+        return _render_verify_email(request, email=clean_email,
+                                    error=otp_service.reason_message(reason, data, kind="admin"))
+
+    uid = (data.get("context") or {}).get("user_id")
+    if not uid:
+        return _render_verify_email(request, email=clean_email,
+                                    error="Verification record invalid. Ask the administrator for a new code.")
+    if not db.activate_user(uid):
+        return _render_verify_email(request, email=clean_email,
+                                    error="Could not activate the account. Please contact the administrator.")
+
+    db.log_audit(uid, "EMAIL_VERIFIED", "Admin account email verified via OTP")
+    return redirect_with_msg("/login", "Email+verified!+You+can+now+sign+in.")
+
+
+# ─── Email Verification APIs (shared by Student, Alumni & Admin modules) ──────
+# POST /api/email/validate | /api/email/send-otp | /api/email/verify-otp
+# POST /api/student/register | /api/alumni/register | /api/admin/create | /api/auth/login
+
+def _json(ok: bool, status: int = 200, **extra):
+    payload = {"ok": ok}
+    payload.update(extra)
+    return JSONResponse(status_code=status, content=payload)
+
+
+def _session_admin(request: Request):
+    user = get_session(request.cookies.get("session_token"))
+    return user if user and user["role"] == "admin" else None
+
+
+def _verify_failed(reason: str, data: dict, kind: str):
+    status = {"expired": 410, "locked": 429}.get(reason, 400)
+    return _json(False, status,
+                 error=otp_service.reason_message(reason, data, kind=kind),
+                 reason=reason,
+                 attempts_left=int(data.get("attempts_left", 0)))
+
+
+@app.post("/api/email/validate")
+def api_email_validate(payload: dict = Body(...)):
+    """Role-based email format/domain validation (shared emailValidation service)."""
+    email = (payload.get("email") or "").strip().lower()
+    role = (payload.get("role") or "").strip().lower()
+    if role not in ROLE_TITLES:
+        return _json(False, 400, error="Role must be student, alumni or admin.")
+    err = services.validate_role_email(role, email)
+    if err:
+        return _json(False, 400, error=err, email=email, role=role)
+    return _json(True, email=email, role=role)
+
+
+@app.post("/api/email/send-otp")
+def api_email_send_otp(request: Request, payload: dict = Body(...)):
+    """Issues + emails an OTP. purpose=register (resend) | reset | admin_create."""
+    email = (payload.get("email") or "").strip().lower()
+    purpose = (payload.get("purpose") or "").strip().lower()
+    role = (payload.get("role") or "").strip().lower()
+
+    if purpose not in otp_service.PURPOSES:
+        return _json(False, 400, error="purpose must be register, reset or admin_create.")
+    if not email:
+        return _json(False, 400, error="email is required.")
+
+    ctx, uid, name, mail_role = None, None, "", role
+
+    if purpose == "register":
+        if role not in ("student", "alumni"):
+            return _json(False, 400,
+                         error="Public registration is only allowed for students and alumni.")
+        err = services.validate_role_email(role, email)
+        if err:
+            return _json(False, 400, error=err)
+        if db.get_user_by_email(email):
+            return _json(False, 409, error="An account with this email already exists.")
+        # context=None → carries the original registration context on resends
+        peeked = otp_service.peek_context(email, "register")
+        name, mail_role = peeked.get("full_name", ""), peeked.get("role", role)
+
+    elif purpose == "reset":
+        user = db.get_user_by_email(email)
+        if not user:
+            return _json(False, 404, error="No account found with that email address.")
+        ctx, uid, name, mail_role = {"user_id": user["id"]}, user["id"], user["full_name"], user["role"]
+
+    else:  # admin_create — protected: administrator session required
+        if not _session_admin(request):
+            return _json(False, 403,
+                         error="Administrator session required. Public admin registration is disabled.")
+        user = db.get_user_by_email(email)
+        if not user:
+            return _json(False, 404, error="No account found with that email address.")
+        ctx, uid, name, mail_role = {"user_id": user["id"]}, user["id"], user["full_name"], user["role"]
+
+    code, err = otp_service.issue(email, purpose, context=ctx, user_id=uid)
+    if err:
+        status = 429 if err.startswith(("Please wait", "Too many")) else 400
+        return _json(False, status, error=err)
+
+    delivered = send_otp_email(email, purpose, code, name=name, role=mail_role)
+    resp = {"ok": True, "purpose": purpose, "email": email, "delivered": delivered,
+            "expires_in": otp_service.OTP_TTL_SECONDS,
+            "resend_cooldown": otp_service.OTP_RESEND_COOLDOWN_SECONDS,
+            "max_attempts": otp_service.OTP_MAX_ATTEMPTS}
+    if not delivered:
+        # Dev fallback until BREVO_API_KEY is configured in .env
+        resp["demo_code"] = code
+        resp["warning"] = ("Email delivery not configured (set BREVO_API_KEY in .env); "
+                           "returning the code for development only.")
+    return JSONResponse(content=resp)
+
+
+@app.post("/api/email/verify-otp")
+def api_email_verify_otp(payload: dict = Body(...)):
+    """Verifies an OTP and completes the pending action (register / reset / admin activation)."""
+    email = (payload.get("email") or "").strip().lower()
+    purpose = (payload.get("purpose") or "").strip().lower()
+    otp = payload.get("otp") or ""
+
+    if purpose not in otp_service.PURPOSES:
+        return _json(False, 400, error="purpose must be register, reset or admin_create.")
+    if not email or not otp:
+        return _json(False, 400, error="email and otp are required.")
+
+    if purpose == "admin_create":
+        ok, reason, data = otp_service.verify(email, purpose, otp)
+        if not ok:
+            return _verify_failed(reason, data, kind="admin")
+        uid = (data.get("context") or {}).get("user_id")
+        if not uid:
+            return _json(False, 400, error="Verification record invalid. Request a new code.")
+        if not db.activate_user(uid):
+            return _json(False, 500, error="Could not activate the account.")
+        db.log_audit(uid, "EMAIL_VERIFIED", "Admin account email verified via OTP (API)")
+        return _json(True, activated=True, email=email, next="POST /api/auth/login")
+
+    if purpose == "reset":
+        new_password = payload.get("new_password") or ""
+        confirm = payload.get("confirm_password") or ""
+        check_user = db.get_user_by_email(email)
+        val_err = services.validate_registration_input(
+            check_user["role"] if check_user else "alumni",
+            check_user["full_name"] if check_user else "Portal User",
+            email, new_password, confirm)
+        if val_err and ("Password" in val_err or "Passwords" in val_err):
+            # Never consume the OTP on an invalid password
+            return _json(False, 400, error=val_err)
+
+        ok, reason, data = otp_service.verify(email, purpose, otp)
+        if not ok:
+            return _verify_failed(reason, data, kind="reset")
+        uid = (data.get("context") or {}).get("user_id")
+        if not check_user or check_user["id"] != uid:
+            return _json(False, 400, error="Reset code does not match this email address.")
+        db.update_user_password(uid, hash_password(new_password))
+        db.log_audit(uid, "PASSWORD_RESET_SUCCESS", "Password updated via reset code (API)")
+        return _json(True, password_updated=True, email=email, next="POST /api/auth/login")
+
+    # purpose == register → create the account only now (email ownership proven)
+    ok, reason, data = otp_service.verify(email, purpose, otp)
+    if not ok:
+        return _verify_failed(reason, data, kind="verification")
+    err, user_id = complete_registration(data.get("context") or {})
+    if err:
+        return _json(False, 500, error=err)
+    return _json(True, account_created=True, user_id=user_id, email=email,
+                 role=(data.get("context") or {}).get("role"),
+                 approval="pending",
+                 next="Wait for Admin approval, then POST /api/auth/login")
+
+
+def _api_register(role: str, payload: dict):
+    error, info = begin_registration(
+        role,
+        payload.get("full_name", ""),
+        payload.get("email", ""),
+        payload.get("password", ""),
+        payload.get("confirm_password", ""),
+    )
+    if error:
+        status = 409 if "already exists" in error else 400
+        return _json(False, status, error=error)
+    resp = {"ok": True, "role": role, "email": info["email"], "otp_required": True,
+            "delivered": info["delivered"],
+            "expires_in": otp_service.OTP_TTL_SECONDS,
+            "next": "POST /api/email/verify-otp with {email, purpose: 'register', otp}"}
+    if info["demo_code"]:
+        resp["demo_code"] = info["demo_code"]
+        resp["warning"] = ("Email delivery not configured (set BREVO_API_KEY in .env); "
+                           "returning the code for development only.")
+    return JSONResponse(content=resp)
+
+
+@app.post("/api/student/register")
+def api_student_register(payload: dict = Body(...)):
+    """Student self-registration: validates institutional email, emails an OTP;
+    the account is created only after POST /api/email/verify-otp succeeds."""
+    return _api_register("student", payload)
+
+
+@app.post("/api/alumni/register")
+def api_alumni_register(payload: dict = Body(...)):
+    """Alumni self-registration: validates Gmail address, emails an OTP;
+    the account is created only after POST /api/email/verify-otp succeeds."""
+    return _api_register("alumni", payload)
+
+
+@app.post("/api/admin/create")
+def api_admin_create(request: Request, payload: dict = Body(...)):
+    """Protected admin provisioning — requires an authenticated administrator.
+    Creates an inactive admin and emails an ownership OTP (verify via
+    POST /api/email/verify-otp with purpose=admin_create)."""
+    admin = _session_admin(request)
+    if not admin:
+        return _json(False, 403,
+                     error="Administrator session required. Public admin registration is disabled.")
+
+    error, info = provision_admin(
+        payload.get("full_name", ""),
+        payload.get("email", ""),
+        payload.get("password", ""),
+        payload.get("confirm_password", ""),
+        actor_id=admin["id"],
+    )
+    if error:
+        status = 409 if "already exists" in error else 400
+        return _json(False, status, error=error)
+
+    resp = {"ok": True, "role": "admin", "email": info["email"], "user_id": info["user_id"],
+            "active": False, "otp_required": True, "delivered": info["delivered"],
+            "expires_in": otp_service.OTP_TTL_SECONDS,
+            "next": "POST /api/email/verify-otp with {email, purpose: 'admin_create', otp}"}
+    if info["demo_code"]:
+        resp["demo_code"] = info["demo_code"]
+        resp["warning"] = ("Email delivery not configured (set BREVO_API_KEY in .env); "
+                           "returning the code for development only.")
+    return JSONResponse(content=resp)
+
+
+@app.post("/api/auth/login")
+def api_auth_login(payload: dict = Body(...)):
+    """JSON login — backend role/approval/email-policy checks, bcrypt verify,
+    sets the signed session cookie on success."""
+    user, error = authenticate_user(payload.get("email", ""), payload.get("password", ""))
+    if error:
+        return _json(False, 401, error=error)
+
+    token = create_session_token(user["id"], user["role"], user["email"])
+    db.log_audit(user["id"], "LOGIN", f"Signed in as {user['role']} (API)")
+    resp = JSONResponse(content={"ok": True, "user_id": user["id"], "role": user["role"],
+                                 "redirect": f"/dashboard/{user['role']}"})
+    resp.set_cookie(
+        key="session_token",
+        value=token,
+        httponly=True,
+        max_age=7 * 24 * 3600,
+        samesite="lax",
+    )
+    return resp
 
 # ─── Legacy role-specific login URLs → redirect to unified login ──────────────
 @app.get("/login/{role}", response_class=HTMLResponse)
@@ -644,31 +1159,33 @@ async def admin_dashboard(request: Request):
     if user["role"] != "admin":
         return RedirectResponse(f"/?error=Access+denied.+This+is+the+Admin+portal.", status_code=303)
 
+    # Heavy reads are served from Redis (30s TTL); any POST bumps the cache version.
     (
         alumni_list, student_list, events, jobs, notifications,
         pending_requests, active_connections, sent_requests, profile, msg_summaries,
         moderation_reports, surveys, audit_logs, gamification_stats,
     ) = await asyncio.gather(
-        run_in_threadpool(db.get_all_profiles, "alumni"),
-        run_in_threadpool(db.get_all_profiles, "student"),
-        run_in_threadpool(db.get_all_events, user["id"]),
-        run_in_threadpool(db.get_all_jobs),
+        run_in_threadpool(cache.get_or_set, "admin:alumni", lambda: db.get_all_profiles("alumni")),
+        run_in_threadpool(cache.get_or_set, "admin:students", lambda: db.get_all_profiles("student")),
+        run_in_threadpool(cache.get_or_set, "admin:events", lambda: db.get_all_events(user["id"])),
+        run_in_threadpool(cache.get_or_set, "admin:jobs", db.get_all_jobs),
         run_in_threadpool(db.get_notifications_for_role, "admin"),
         run_in_threadpool(db.get_pending_requests, user["id"]),
         run_in_threadpool(db.get_accepted_connections, user["id"]),
         run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
         run_in_threadpool(db.get_connection_message_summaries, user["id"]),
-        run_in_threadpool(db.get_moderation_reports),
+        run_in_threadpool(cache.get_or_set, "admin:reports", db.get_moderation_reports),
         run_in_threadpool(db.get_surveys, "admin", user["id"]),
-        run_in_threadpool(db.get_audit_logs, 40),
-        run_in_threadpool(db.get_gamification_stats),
+        run_in_threadpool(cache.get_or_set, "admin:audit", lambda: db.get_audit_logs(40)),
+        run_in_threadpool(cache.get_or_set, "admin:gamification", db.get_gamification_stats),
     )
 
     events = attach_event_qrs(events, "admin")
-    event_attendees_map = {}
-    for ev in events:
-        event_attendees_map[ev["id"]] = await run_in_threadpool(db.get_event_attendees, ev["id"])
+    event_attendees_map = await run_in_threadpool(
+        cache.get_or_set, f"admin:attendees:{user['id']}",
+        lambda: {ev["id"]: db.get_event_attendees(ev["id"]) for ev in events},
+    )
 
     active_connections        = enrich_connections_with_messages(active_connections, msg_summaries)
     connected_peer_ids        = {c["peer_id"] for c in active_connections}
@@ -730,19 +1247,19 @@ async def alumni_dashboard(request: Request):
         timeline, all_slots, resume_reviews, community_posts,
     ) = await asyncio.gather(
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
-        run_in_threadpool(db.get_all_profiles, "student"),
-        run_in_threadpool(db.get_all_events, user["id"]),
+        run_in_threadpool(cache.get_or_set, "dash:students", lambda: db.get_all_profiles("student")),
+        run_in_threadpool(cache.get_or_set, "dash:events", lambda: db.get_all_events(user["id"])),
         run_in_threadpool(db.get_notifications_for_role, "alumni"),
         run_in_threadpool(db.get_pending_requests, user["id"]),
         run_in_threadpool(db.get_accepted_connections, user["id"]),
         run_in_threadpool(db.get_sent_requests, user["id"]),
-        run_in_threadpool(db.get_all_jobs),
-        run_in_threadpool(db.get_all_profiles, "admin"),
+        run_in_threadpool(cache.get_or_set, "dash:jobs", db.get_all_jobs),
+        run_in_threadpool(cache.get_or_set, "dash:admins", lambda: db.get_all_profiles("admin")),
         run_in_threadpool(db.get_connection_message_summaries, user["id"]),
         run_in_threadpool(db.get_timeline, user["id"]),
-        run_in_threadpool(db.get_mentorship_slots),
+        run_in_threadpool(cache.get_or_set, "dash:slots", db.get_mentorship_slots),
         run_in_threadpool(db.get_resume_reviews, None, user["id"]),
-        run_in_threadpool(db.get_community_posts),
+        run_in_threadpool(cache.get_or_set, "dash:posts", db.get_community_posts),
     )
 
     events = attach_event_qrs(events, "alumni")
@@ -809,19 +1326,19 @@ async def student_dashboard(
         my_applications, all_slots, resume_reviews, community_posts,
     ) = await asyncio.gather(
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
-        run_in_threadpool(db.get_all_profiles, "alumni"),
-        run_in_threadpool(db.get_all_events, user["id"]),
+        run_in_threadpool(cache.get_or_set, "dash:alumni", lambda: db.get_all_profiles("alumni")),
+        run_in_threadpool(cache.get_or_set, "dash:events", lambda: db.get_all_events(user["id"])),
         run_in_threadpool(db.get_notifications_for_role, "student"),
         run_in_threadpool(db.get_all_jobs, student_id=user["id"]),
         run_in_threadpool(db.get_pending_requests, user["id"]),
         run_in_threadpool(db.get_accepted_connections, user["id"]),
         run_in_threadpool(db.get_sent_requests, user["id"]),
-        run_in_threadpool(db.get_all_profiles, "admin"),
+        run_in_threadpool(cache.get_or_set, "dash:admins", lambda: db.get_all_profiles("admin")),
         run_in_threadpool(db.get_connection_message_summaries, user["id"]),
         run_in_threadpool(db.get_student_applications, user["id"]),
-        run_in_threadpool(db.get_mentorship_slots),
+        run_in_threadpool(cache.get_or_set, "dash:slots", db.get_mentorship_slots),
         run_in_threadpool(db.get_resume_reviews, user["id"], None),
-        run_in_threadpool(db.get_community_posts),
+        run_in_threadpool(cache.get_or_set, "dash:posts", db.get_community_posts),
     )
 
     events = attach_event_qrs(events, "student")
@@ -1395,43 +1912,6 @@ def admin_verify_profile(request: Request, user_id: int, verified: str = Form(de
     return RedirectResponse("/dashboard/admin?success=Alumni+verification+status+updated!#tab-alumni", status_code=303)
 
 
-@app.post("/admin/users/import")
-async def admin_bulk_import(request: Request, bulk_file: UploadFile = File(...), default_role: str = Form(default="alumni")):
-    user = get_session(request.cookies.get("session_token"))
-    if not user or user["role"] != "admin":
-        return RedirectResponse("/?error=Access+denied.", status_code=303)
-    content = await bulk_file.read()
-    rows = services.parse_bulk_users_file(bulk_file.filename or "import.csv", content)
-    imported, skipped_dup, skipped_invalid = 0, 0, 0
-    for row in rows:
-        email = (row.get("email") or "").strip().lower()
-        name = (row.get("full_name") or row.get("name") or "").strip()
-        role = (row.get("role") or default_role).strip().lower()
-        if role not in ("alumni", "student"):
-            role = default_role
-        if not email or not name or services.validate_role_email(role, email):
-            skipped_invalid += 1
-            continue
-        if db.get_user_by_email(email):
-            skipped_dup += 1
-            continue
-        pwd = row.get("password") or "AsmPortal@123"
-        uid = db.create_user(email, hash_password(pwd), role, name, approval_status="approved")
-        db.upsert_profile(uid, {
-            "department": row.get("department") or "Computer Science & Engineering",
-            "company": row.get("company") or "",
-            "designation": row.get("designation") or "",
-            "batch_year": int(row["batch_year"]) if str(row.get("batch_year", "")).isdigit() else None,
-            "city": row.get("city") or "",
-            "skills": row.get("skills") or "",
-            "roll_number": row.get("roll_number") or "",
-        })
-        imported += 1
-    summary = f"Imported+{imported}+users+(Duplicates+skipped:+{skipped_dup},+Invalid:+{skipped_invalid})."
-    db.log_audit(user["id"], "BULK_IMPORT", summary.replace("+", " "))
-    return RedirectResponse(f"/dashboard/admin?success={summary}#tab-approvals", status_code=303)
-
-
 @app.post("/admin/moderation/{report_id}/resolve")
 def admin_resolve_report(request: Request, report_id: int, action: str = Form(...), target_type: str = Form(default=""), target_id: int = Form(default=0)):
     user = get_session(request.cookies.get("session_token"))
@@ -1471,20 +1951,6 @@ def admin_send_profile_reminders(request: Request):
     )
     db.log_audit(user["id"], "PROFILE_REMINDER_SENT", "Automated profile update reminder broadcasted")
     return RedirectResponse("/dashboard/admin?success=Profile+update+reminder+sent+to+all+users!#tab-notices", status_code=303)
-
-
-@app.get("/admin/reports/export")
-def admin_export_report(request: Request, fmt: str = "csv", report_type: str = "naac"):
-    user = get_session(request.cookies.get("session_token"))
-    if not user or user["role"] != "admin":
-        return RedirectResponse("/?error=Access+denied.", status_code=303)
-    alumni_list = db.get_all_profiles("alumni")
-    student_list = db.get_all_profiles("student")
-    jobs = db.get_all_jobs()
-    events = db.get_all_events()
-    data, mime, fname = services.generate_accreditation_report_bytes(fmt, report_type, alumni_list, student_list, jobs, events)
-    db.log_audit(user["id"], "REPORT_EXPORTED", f"Exported {report_type.upper()} report as {fmt.upper()}")
-    return Response(content=data, media_type=mime, headers={"Content-Disposition": f"attachment; filename={fname}"})
 
 
 # ─── Admin: Delete User ───────────────────────────────────────────────────────

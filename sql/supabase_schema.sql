@@ -419,6 +419,28 @@ DO $$ BEGIN CREATE POLICY "svc_surveys"             ON surveys             FOR A
 DO $$ BEGIN CREATE POLICY "svc_survey_responses"    ON survey_responses    FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE POLICY "svc_audit_logs"          ON audit_logs          FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- ─── TABLE: email_otps (centralised email verification service) ───────
+-- Shared by Student, Alumni and Admin modules. Stores only HMAC-SHA256
+-- hashes of 6-digit codes (never the raw code). 5-minute expiry, 5 attempts,
+-- single active row per (email, purpose) — enforced by otp_service.py.
+-- user_id is NULL for "register" OTPs (the account does not exist yet).
+CREATE TABLE IF NOT EXISTS email_otps (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email       TEXT        NOT NULL,
+    purpose     TEXT        NOT NULL CHECK (purpose IN ('register', 'reset', 'admin_create')),
+    code_hash   TEXT        NOT NULL,
+    attempts    INTEGER     NOT NULL DEFAULT 0,
+    context     JSONB,
+    user_id     BIGINT      REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_otps_lookup ON email_otps (email, purpose, created_at DESC);
+
+ALTER TABLE email_otps ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN CREATE POLICY "svc_email_otps" ON email_otps FOR ALL TO service_role USING (true); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 

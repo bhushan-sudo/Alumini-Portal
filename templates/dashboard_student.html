@@ -56,8 +56,10 @@
   </div>
 </div>
 
-<!-- Navigation Tabs -->
-<div class="tabs">
+<!-- Sidebar Navigation -->
+<div class="dash-layout">
+<aside class="dash-sidebar">
+  <div class="sidebar-title">Student Panel</div>
   <button class="tab-btn active" onclick="showTab('tab-ai', this)">🤖 AI Matches &amp; Skill Gap</button>
   <button class="tab-btn" onclick="showTab('tab-directory', this)">🔎 Alumni Directory ({{ alumni_list | length }})</button>
   <button class="tab-btn" onclick="showTab('tab-jobs', this)">💼 Jobs &amp; Tracker ({{ jobs | length }})</button>
@@ -67,7 +69,13 @@
   <button class="tab-btn" onclick="showTab('tab-network', this)">
     💬 Connect &amp; Chat {% if pending_requests %}<span class="badge badge-pending">{{ pending_requests | length }}</span>{% endif %}
   </button>
-</div>
+  <div class="sidebar-sep"></div>
+  <div class="sidebar-title">Quick Links</div>
+  <a class="sidebar-link" href="/community">🌍 Community &amp; Map</a>
+  <a class="sidebar-link" href="/profile">👤 My Profile</a>
+  <a class="sidebar-link" href="/logout">🚪 Logout</a>
+</aside>
+<div class="dash-main">
 
 <!-- TAB 1: AI MENTOR MATCHING, CAREER PATH EXPLORER & SKILL-GAP ANALYSIS -->
 <div id="tab-ai" class="tab-content">
@@ -554,6 +562,8 @@
     </div>
   </div>
 </div>
+</div><!-- /dash-main -->
+</div><!-- /dash-layout -->
 {% endblock %}
 
 {% block scripts %}

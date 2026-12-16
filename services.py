@@ -1,10 +1,12 @@
 import base64
 import csv
 import io
+import json
 import math
 import os
 import re
 import smtplib
+import urllib.request
 from collections import Counter
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional, Tuple
@@ -462,9 +464,43 @@ def generate_accreditation_report_bytes(
     return buf_str.getvalue().encode("utf-8"), "text/csv", f"{report_type.lower()}_accreditation_report.csv"
 
 
-# ─── Optional Email Sender ───────────────────────────────────────────────────
+# ─── Email Sender: Brevo API (primary) → SMTP (fallback) ─────────────────────
+
+def send_brevo_email(to_email: str, subject: str, body: str) -> bool:
+    """Sends via the Brevo (formerly Sendinblue) SMTP v3 API.
+    Requires BREVO_API_KEY in .env. Returns True on 2xx."""
+    api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    sender_email = os.environ.get("BREVO_SENDER", "").strip() or os.environ.get("SMTP_USER", "").strip()
+    sender_name = os.environ.get("BREVO_SENDER_NAME", "ASM Alumni Portal").strip()
+    if not (api_key and sender_email and to_email):
+        return False
+    payload = json.dumps({
+        "sender": {"name": sender_name, "email": sender_email},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "textContent": body,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.brevo.com/smtp/email",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "accept": "application/json",
+            "api-key": api_key,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
 
 def send_email_notification(to_email: str, subject: str, body: str) -> bool:
+    """Brevo API first, then SMTP fallback. False = no channel configured."""
+    if send_brevo_email(to_email, subject, body):
+        return True
     host = os.environ.get("SMTP_HOST", "").strip()
     user = os.environ.get("SMTP_USER", "").strip()
     pwd = os.environ.get("SMTP_PASS", "").strip()

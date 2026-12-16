@@ -8,12 +8,19 @@ import os
 from typing import Optional, Dict, Any
 from dotenv import load_dotenv
 
+try:
+    import bcrypt as _bcrypt
+except ImportError:  # pragma: no cover - bcrypt preferred, PBKDF2 kept as fallback
+    _bcrypt = None
+
 load_dotenv()
 
 SECRET_KEY = os.environ.get("SECRET_KEY", "alumini-networking-portal-super-secret-key-change-in-prod")
 
 def hash_password(password: str) -> str:
-    """Hashes a password using PBKDF2 with SHA-256 and a random salt."""
+    """Hashes a password using bcrypt (preferred) or PBKDF2-SHA256 as fallback."""
+    if _bcrypt is not None:
+        return _bcrypt.hashpw(password.encode("utf-8"), _bcrypt.gensalt(12)).decode("utf-8")
     salt = secrets.token_hex(16)
     key = hashlib.pbkdf2_hmac(
         'sha256',
@@ -24,7 +31,16 @@ def hash_password(password: str) -> str:
     return f"{salt}${key.hex()}"
 
 def verify_password(stored_password_hash: str, provided_password: str) -> bool:
-    """Verifies a stored password hash against a provided password."""
+    """Verifies a stored password hash (bcrypt or legacy PBKDF2) against a password."""
+    if not stored_password_hash:
+        return False
+    if stored_password_hash.startswith("$2"):
+        if _bcrypt is None:
+            return False
+        try:
+            return _bcrypt.checkpw(provided_password.encode("utf-8"), stored_password_hash.encode("utf-8"))
+        except Exception:
+            return False
     try:
         if '$' not in stored_password_hash:
             return False
@@ -38,6 +54,10 @@ def verify_password(stored_password_hash: str, provided_password: str) -> bool:
         return hmac.compare_digest(expected_hash, test_hash)
     except Exception:
         return False
+
+def needs_rehash(stored_password_hash: str) -> bool:
+    """True when a legacy (pre-bcrypt) hash should be upgraded on next successful login."""
+    return bool(_bcrypt) and bool(stored_password_hash) and not stored_password_hash.startswith("$2")
 
 def create_session_token(user_id: int, role: str, email: str) -> str:
     """Creates a signed session token storing user identity and role."""

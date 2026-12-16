@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Email - Alumni Portal{% endblock %}
+
+{% block content %}
+<div style="max-width: 440px; margin: 2.5rem auto;">
+  <div class="card" style="box-shadow: var(--shadow-lg);">
+    <div style="text-align: center; margin-bottom: 1.5rem;">
+      <div style="font-size: 2.2rem; margin-bottom: 0.4rem;">📧</div>
+      <h2 style="font-size: 1.45rem; font-weight: 800;">Verify Email Ownership</h2>
+      <p style="font-size: 0.86rem; color: var(--text-muted);">
+        Enter the 6-digit code sent to this address to activate the account.
+        Codes expire after 5 minutes.
+      </p>
+    </div>
+
+    {% if error %}
+      <div class="alert alert-danger" style="font-size: 0.88rem;"><span>🚫 {{ error }}</span></div>
+    {% endif %}
+    {% if success_msg %}
+      <div class="alert alert-success" style="font-size: 0.88rem;"><span>✅ {{ success_msg }}</span></div>
+    {% endif %}
+
+    <form method="POST" action="/verify-email">
+      <div class="form-group">
+        <label class="form-label" for="ve_email">Email Address</label>
+        <input type="email" id="ve_email" name="email" class="form-control" value="{{ email }}"
+               placeholder="admin@example.com" required autofocus>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ve_code">6-Digit Verification Code</label>
+        <input type="text" id="ve_code" name="otp_code" class="form-control" placeholder="123456"
+               pattern="\d{6}" maxlength="6" required
+               style="letter-spacing: 0.4em; text-align: center; font-size: 1.2rem; font-weight: 700;">
+        <div class="form-help">Valid for 5 minutes &bull; 5 attempts. Check your inbox (and spam).</div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Verify &amp; Activate Account</button>
+    </form>
+
+    <div style="margin-top: 1.25rem; text-align: center; font-size: 0.86rem;">
+      <a href="/login">← Back to Sign In</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
