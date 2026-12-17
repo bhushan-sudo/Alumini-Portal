@@ -1,5 +1,6 @@
 import asyncio
 from fastapi import FastAPI, Request, Form, Cookie, UploadFile, File, HTTPException, Body
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -20,15 +21,19 @@ from cache import cache
 
 # ─── App Init ───────────────────────────────────────────────────────────────
 app = FastAPI(title="Alumni Tracking & Networking Portal")
+app.add_middleware(GZipMiddleware, minimum_size=500)
 logger = logging.getLogger(__name__)
 
 
-# ─── Cache invalidation: any write bumps the cache namespace ────────────────
+# ─── Cache invalidation & static asset headers ──────────────────────────────
 @app.middleware("http")
 async def cache_invalidation_middleware(request: Request, call_next):
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         cache.bump()
-    return await call_next(request)
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=3600")
+    return response
 
 
 @app.get("/health")
@@ -144,13 +149,14 @@ def build_career_path_stats(alumni_list: list, department: Optional[str] = None)
 
 
 def get_session(session_token: Optional[str] = None):
-    """Decodes the session token cookie and returns the user dict or None."""
+    """Decodes the session token cookie and returns the cached user dict or None."""
     if not session_token:
         return None
     payload = decode_session_token(session_token)
     if not payload:
         return None
-    user = db.get_user_by_id(payload["uid"])
+    uid = payload["uid"]
+    user = cache.get_or_set(f"user:{uid}", lambda: db.get_user_by_id(uid))
     if not user or user["role"] != payload["role"]:
         return None
     return user
@@ -175,6 +181,47 @@ def build_tpl_context(request: Request, user, extra: dict = None, current_user_p
     }
     if extra:
         ctx.update(extra)
+
+    # ── Sidebar nav state (badge counts / section counts) ────────────────────
+    # The notification badge only lights up for broadcasts the user has NOT
+    # opened yet; the "seen" watermark lives in the browser (localStorage).
+    if user:
+        role = user["role"]
+        if "nav_notification_ids" not in ctx:
+            try:
+                notifs = cache.get_or_set(
+                    f"nav:notifs:{role}", lambda: db.get_notifications_for_role(role)
+                )
+            except Exception:
+                notifs = []
+            # Never badge a user for their own broadcast (admin is the sender).
+            own_ids = [n["id"] for n in notifs if n.get("sender_id") != user["id"]]
+            ctx["nav_notification_ids"] = own_ids
+            ctx["nav_notifications_count"] = len(own_ids)
+        if "nav_pending_count" not in ctx:
+            try:
+                ctx["nav_pending_count"] = cache.get_or_set(
+                    f"nav:pending:{user['id']}",
+                    lambda: len(db.get_pending_requests(user["id"])),
+                )
+            except Exception:
+                ctx["nav_pending_count"] = 0
+        if role == "admin" and "nav_admin_counts" not in ctx:
+            try:
+                alumni = cache.get_or_set("admin:alumni", lambda: db.get_all_profiles("alumni"))
+                students = cache.get_or_set("admin:students", lambda: db.get_all_profiles("student"))
+                jobs = cache.get_or_set("admin:jobs", db.get_all_jobs)
+                pending_reg = sum(
+                    1 for u in (alumni + students) if u.get("approval_status") == "pending"
+                )
+                ctx["nav_admin_counts"] = {
+                    "alumni": len(alumni),
+                    "students": len(students),
+                    "jobs": len(jobs),
+                    "approvals": pending_reg,
+                }
+            except Exception:
+                ctx["nav_admin_counts"] = {}
     return ctx
 
 def redirect_with_msg(url: str, msg: str, kind: str = "success"):
@@ -1224,8 +1271,6 @@ async def admin_dashboard(request: Request):
         "connected_peer_ids":        connected_peer_ids,
         "pending_sent_peer_ids":     pending_sent_peer_ids,
         "pending_received_peer_ids": pending_received_peer_ids,
-        "nav_pending_count":         len(pending_requests),
-        "nav_notifications_count":   len(notifications),
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_admin.html", ctx)
 
@@ -1248,10 +1293,10 @@ async def alumni_dashboard(request: Request):
     ) = await asyncio.gather(
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
         run_in_threadpool(cache.get_or_set, "dash:students", lambda: db.get_all_profiles("student")),
-        run_in_threadpool(cache.get_or_set, "dash:events", lambda: db.get_all_events(user["id"])),
-        run_in_threadpool(db.get_notifications_for_role, "alumni"),
-        run_in_threadpool(db.get_pending_requests, user["id"]),
-        run_in_threadpool(db.get_accepted_connections, user["id"]),
+        run_in_threadpool(cache.get_or_set, f"dash:events:{user['id']}", lambda: db.get_all_events(user["id"])),
+        run_in_threadpool(cache.get_or_set, "nav:notifs:alumni", lambda: db.get_notifications_for_role("alumni")),
+        run_in_threadpool(cache.get_or_set, f"pending:{user['id']}", lambda: db.get_pending_requests(user["id"])),
+        run_in_threadpool(cache.get_or_set, f"conns:{user['id']}", lambda: db.get_accepted_connections(user["id"])),
         run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(cache.get_or_set, "dash:jobs", db.get_all_jobs),
         run_in_threadpool(cache.get_or_set, "dash:admins", lambda: db.get_all_profiles("admin")),
@@ -1294,8 +1339,6 @@ async def alumni_dashboard(request: Request):
         "pending_received_peer_ids": pending_received_peer_ids,
         "admin_users":               admin_users,
         "admin_user":                admin_user,
-        "nav_pending_count":         len(pending_requests),
-        "nav_notifications_count":   len(notifications),
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_alumni.html", ctx)
 
@@ -1327,11 +1370,11 @@ async def student_dashboard(
     ) = await asyncio.gather(
         run_in_threadpool(db.get_profile_by_user_id, user["id"]),
         run_in_threadpool(cache.get_or_set, "dash:alumni", lambda: db.get_all_profiles("alumni")),
-        run_in_threadpool(cache.get_or_set, "dash:events", lambda: db.get_all_events(user["id"])),
-        run_in_threadpool(db.get_notifications_for_role, "student"),
-        run_in_threadpool(db.get_all_jobs, student_id=user["id"]),
-        run_in_threadpool(db.get_pending_requests, user["id"]),
-        run_in_threadpool(db.get_accepted_connections, user["id"]),
+        run_in_threadpool(cache.get_or_set, f"dash:events:{user['id']}", lambda: db.get_all_events(user["id"])),
+        run_in_threadpool(cache.get_or_set, "nav:notifs:student", lambda: db.get_notifications_for_role("student")),
+        run_in_threadpool(cache.get_or_set, f"dash:jobs:stu:{user['id']}", lambda: db.get_all_jobs(student_id=user["id"])),
+        run_in_threadpool(cache.get_or_set, f"pending:{user['id']}", lambda: db.get_pending_requests(user["id"])),
+        run_in_threadpool(cache.get_or_set, f"conns:{user['id']}", lambda: db.get_accepted_connections(user["id"])),
         run_in_threadpool(db.get_sent_requests, user["id"]),
         run_in_threadpool(cache.get_or_set, "dash:admins", lambda: db.get_all_profiles("admin")),
         run_in_threadpool(db.get_connection_message_summaries, user["id"]),
@@ -1406,8 +1449,6 @@ async def student_dashboard(
         "pending_received_peer_ids": pending_received_peer_ids,
         "admin_users":               admin_users,
         "admin_user":                admin_user,
-        "nav_pending_count":         len(pending_requests),
-        "nav_notifications_count":   len(notifications),
     }, current_user_profile=profile)
     return templates.TemplateResponse("dashboard_student.html", ctx)
 

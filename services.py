@@ -9,6 +9,7 @@ import smtplib
 import urllib.request
 from collections import Counter
 from email.message import EmailMessage
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 import qrcode
@@ -96,8 +97,9 @@ def validate_profile_input(role: str, data: Dict[str, Any]) -> Optional[str]:
 
 # ─── QR Code Generation ──────────────────────────────────────────────────────
 
+@lru_cache(maxsize=512)
 def generate_qr_data_uri(payload: str) -> str:
-    """Generates a base64 PNG data URI for a QR code payload."""
+    """Generates a cached base64 PNG data URI for a QR code payload."""
     qr = qrcode.QRCode(
         version=1,
         error_correction=qrcode.constants.ERROR_CORRECT_M,

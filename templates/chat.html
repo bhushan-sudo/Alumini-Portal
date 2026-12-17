@@ -65,13 +65,22 @@
     <!-- Message Input Box -->
     <form method="POST" action="/messages/send" class="chat-input-area" id="chatForm">
       <input type="hidden" name="receiver_id" value="{{ peer.id }}">
-      <input type="text" name="content" id="messageInput" class="form-control" placeholder="Type your message here..." required autocomplete="off" autofocus>
-      <button type="submit" class="btn btn-primary" style="white-space: nowrap;">
-        Send ✈️
-      </button>
+      <div class="chat-input-row">
+        <input type="text" name="content" id="messageInput" class="form-control" placeholder="Type your message here..." required autocomplete="off" autofocus>
+        <button type="submit" class="btn btn-primary chat-send" aria-label="Send message">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+        </button>
+      </div>
+      <div class="chat-attach">
+        <button type="button" class="attach-chip" data-coming-soon="File uploads">📎 Files</button>
+        <button type="button" class="attach-chip" data-coming-soon="Image uploads">🖼️ Images</button>
+        <button type="button" class="attach-chip" data-coming-soon="Audio uploads">🎵 Audio</button>
+      </div>
     </form>
 
   </div>
+
+  <div class="toast" id="chatToast" role="status" aria-live="polite"></div>
 
   <div style="margin-top: 0.75rem; text-align: center; font-size: 0.8rem; color: var(--text-muted);">
     🔒 End-to-end role verified messaging enabled between {{ current_user.full_name }} and {{ peer.full_name }}.
@@ -130,6 +139,19 @@
   if (msgBox) {
     msgBox.scrollTop = msgBox.scrollHeight;
   }
+
+  // Attachment chips: transient "coming soon" toast
+  const toast = document.getElementById('chatToast');
+  let toastTimer;
+  document.querySelectorAll('[data-coming-soon]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!toast) return;
+      toast.textContent = '📎 ' + btn.dataset.comingSoon + ' coming soon';
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+    });
+  });
 
   setInterval(async () => {
     if (document.hidden) return;

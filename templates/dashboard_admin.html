@@ -9,7 +9,6 @@
     <p>Manage approvals, alumni verification, QR event attendance, accreditation analytics, moderation, and notices.</p>
   </div>
   <div class="page-actions">
-    <a href="/community" class="btn btn-success btn-sm">🌍 World Map &amp; Community</a>
     <a href="/profile" class="btn btn-secondary btn-sm">Edit Admin Profile</a>
   </div>
 </div>
@@ -71,33 +70,6 @@
     <div class="stat-icon">📊</div>
   </div>
 </div>
-
-<!-- Dashboard Sidebar Navigation -->
-<div class="dash-layout">
-<aside class="dash-sidebar">
-  <div class="sidebar-title">Admin Control Center</div>
-  <button class="tab-btn active" onclick="showTab('tab-analytics', this)">📊 Analytics &amp; Reports</button>
-  <button class="tab-btn" onclick="showTab('tab-alumni', this)">🎓 Alumni ({{ alumni_list | length }})</button>
-  <button class="tab-btn" onclick="showTab('tab-students', this)">👨‍🎓 Students ({{ student_list | length }})</button>
-  <button class="tab-btn" onclick="showTab('tab-approvals', this)">
-    🛡️ Approvals
-    {% if pending_registrations %}<span class="badge badge-pending">{{ pending_registrations | length }}</span>{% endif %}
-  </button>
-  <button class="tab-btn" onclick="showTab('tab-events', this)">📅 Events, QR &amp; Attendance</button>
-  <button class="tab-btn" onclick="showTab('tab-jobs', this)">💼 Job Drives ({{ jobs | length }})</button>
-  <button class="tab-btn" onclick="showTab('tab-notices', this)">🔔 Notices &amp; Surveys</button>
-  <button class="tab-btn" onclick="showTab('tab-governance', this)">🚩 Moderation &amp; Logs</button>
-  <button class="tab-btn" onclick="showTab('tab-admins', this)">🔑 Admin Accounts</button>
-  <button class="tab-btn" onclick="showTab('tab-requests', this)">
-    💬 Messages {% if pending_requests %}<span class="badge badge-pending">{{ pending_requests | length }}</span>{% endif %}
-  </button>
-  <div class="sidebar-sep"></div>
-  <div class="sidebar-title">Quick Links</div>
-  <a class="sidebar-link" href="/community">🌍 Community &amp; Map</a>
-  <a class="sidebar-link" href="/profile">👤 My Profile</a>
-  <a class="sidebar-link" href="/logout">🚪 Logout</a>
-</aside>
-<div class="dash-main">
 
 <!-- TAB 1: ANALYTICS & ACCREDITATION REPORTS -->
 <div id="tab-analytics" class="tab-content">
@@ -895,8 +867,6 @@
     </div>
   </div>
 </div>
-</div><!-- /dash-main -->
-</div><!-- /dash-layout -->
 {% endblock %}
 
 {% block scripts %}
@@ -945,28 +915,16 @@
   }
 
   function showTab(tabId, btn) {
+    if (window.showDashboardTab && window.showDashboardTab(tabId)) return;
     document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
-    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
     document.getElementById(tabId).style.display = 'block';
-    if (btn) btn.classList.add('active');
   }
 
   function openDashboardTab(tabId) {
-    const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabId));
-    if (targetBtn) {
-      showTab(tabId, targetBtn);
-      targetBtn.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    showTab(tabId);
   }
 
   window.addEventListener('DOMContentLoaded', () => {
-    const hash = window.location.hash;
-    if (hash && document.querySelector(hash)) {
-      const tabName = hash.substring(1);
-      const targetBtn = Array.from(document.querySelectorAll('.tab-btn')).find(b => b.getAttribute('onclick').includes(tabName));
-      if (targetBtn) showTab(tabName, targetBtn);
-    }
-
     if (window.attachRegistrationValidation) {
       window.attachRegistrationValidation({
         role: "admin",

@@ -4,102 +4,220 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Alumni Tracking & Networking Portal{% endblock %}</title>
+  <meta name="theme-color" content="#4a7c59">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
 
-  <!-- Navigation Bar -->
-  <nav class="navbar">
-    <div class="nav-container">
-      <a href="/" class="brand">
-        Alumni Portal
-        {% if current_user %}
-          <span class="brand-badge badge-{{ current_user.role }}">
-            {{ current_user.role | upper }}
-          </span>
-        {% endif %}
-      </a>
+  <!-- Sidebar backdrop (mobile drawer) -->
+  <div class="app-backdrop" id="appBackdrop"></div>
 
-      <button type="button" class="nav-toggle" id="navToggleBtn" aria-label="Toggle Menu">☰</button>
+  <!-- ============ Fixed Left Sidebar ============ -->
+  <aside class="app-sidebar" id="appSidebar">
+    <a href="/" class="brand">
+      Alumni Portal
+      {% if current_user %}
+        <span class="brand-badge badge-{{ current_user.role }}">
+          {{ current_user.role | upper }}
+        </span>
+      {% endif %}
+    </a>
 
-      <div class="nav-links" id="navLinks">
-        {% if current_user %}
-          <a href="/dashboard/{{ current_user.role }}" class="nav-item" data-i18n="nav_dashboard">Dashboard</a>
-          <a href="/community" class="nav-item" data-i18n="nav_community">🌍 Community &amp; Map</a>
-          <a href="/dashboard/{{ current_user.role }}#tab-notices" class="nav-item" id="navNoticesLink">
-            🔔 <span data-i18n="nav_notices">Notices</span>
-            <span class="badge badge-count" data-notification-count="{{ current_user.id }}" style="{% if not (nav_notifications_count is defined and nav_notifications_count > 0) %}display: none;{% endif %}">{{ nav_notifications_count if nav_notifications_count is defined else 0 }}</span>
-          </a>
-          <a href="/dashboard/{{ current_user.role }}#{{ 'tab-requests' if current_user.role == 'admin' else 'tab-network' }}" class="nav-item" id="navMessagesLink">
-            💬 <span data-i18n="nav_messages">Messages</span>
-            <span class="badge badge-count" data-pending-count style="{% if not (nav_pending_count is defined and nav_pending_count > 0) %}display: none;{% endif %}">{{ nav_pending_count if nav_pending_count is defined else 0 }}</span>
-          </a>
-          <a href="/profile" class="nav-item" data-i18n="nav_profile">My Profile</a>
+    <div class="side-label">Menu</div>
+    <nav class="side-nav" id="sideNav">
+      {% if current_user %}
+        <a href="/dashboard/{{ current_user.role }}" class="side-link" data-i18n="nav_dashboard">
+          <span class="side-ico">📊</span><span>Dashboard</span>
+        </a>
 
-          <select id="langSelector" aria-label="Language" class="form-control lang-select">
-            <option value="en">EN</option>
-            <option value="hi">हिन्दी</option>
-            <option value="mr">मराठी</option>
-          </select>
+        {% if current_user.role == 'admin' %}
+        <div class="side-label">Admin Control Center</div>
+        <a href="/dashboard/admin#tab-analytics" class="side-link">
+          <span class="side-ico">📊</span><span>Analytics &amp; Reports</span>
+        </a>
+        <a href="/dashboard/admin#tab-alumni" class="side-link">
+          <span class="side-ico">🎓</span><span>Alumni{% if nav_admin_counts %} ({{ nav_admin_counts.alumni }}){% endif %}</span>
+        </a>
+        <a href="/dashboard/admin#tab-students" class="side-link">
+          <span class="side-ico">👨‍🎓</span><span>Students{% if nav_admin_counts %} ({{ nav_admin_counts.students }}){% endif %}</span>
+        </a>
+        <a href="/dashboard/admin#tab-approvals" class="side-link">
+          <span class="side-ico">🛡️</span><span>Approvals</span>
+          {% if nav_admin_counts and nav_admin_counts.approvals %}<span class="badge badge-pending">{{ nav_admin_counts.approvals }}</span>{% endif %}
+        </a>
+        <a href="/dashboard/admin#tab-events" class="side-link">
+          <span class="side-ico">📅</span><span>Events, QR &amp; Attendance</span>
+        </a>
+        <a href="/dashboard/admin#tab-jobs" class="side-link">
+          <span class="side-ico">💼</span><span>Job Drives{% if nav_admin_counts %} ({{ nav_admin_counts.jobs }}){% endif %}</span>
+        </a>
+        <a href="/dashboard/admin#tab-notices" class="side-link" id="navNoticesLink">
+          <span class="side-ico">🔔</span><span>Notices &amp; Surveys</span>
+          <span class="badge badge-count" data-notification-badge="{{ current_user.id }}" style="display: none;">0</span>
+        </a>
+        <a href="/dashboard/admin#tab-governance" class="side-link">
+          <span class="side-ico">🚩</span><span>Moderation &amp; Logs</span>
+        </a>
+        <a href="/dashboard/admin#tab-admins" class="side-link">
+          <span class="side-ico">🔑</span><span>Admin Accounts</span>
+        </a>
+        <a href="/dashboard/admin#tab-requests" class="side-link" id="navMessagesLink">
+          <span class="side-ico">💬</span><span>Messages</span>
+          <span class="badge badge-count" data-pending-count style="display: none;">0</span>
+        </a>
 
-          <div class="nav-user">
-            {% if current_user_profile and current_user_profile.avatar_url %}
-              <img src="{{ current_user_profile.avatar_url }}" alt="Avatar" class="user-avatar-sm">
-            {% else %}
-              <span class="user-avatar-sm">{{ (current_user.full_name[:1] | upper) if current_user.full_name else '?' }}</span>
-            {% endif %}
-            <span style="font-size: 0.88rem; font-weight: 600;">{{ current_user.full_name }}</span>
-            <a href="/logout" class="btn btn-secondary btn-sm" style="margin-left: 0.4rem;" data-i18n="nav_logout">Logout</a>
-          </div>
+        {% elif current_user.role == 'alumni' %}
+        <div class="side-label">Alumni Panel</div>
+        <a href="/dashboard/alumni#tab-jobs" class="side-link">
+          <span class="side-ico">💼</span><span>Jobs &amp; Referrals</span>
+        </a>
+        <a href="/dashboard/alumni#tab-mentorship" class="side-link">
+          <span class="side-ico">🗓️</span><span>Mentorship, Resumes &amp; Timeline</span>
+        </a>
+        <a href="/dashboard/alumni#tab-stories" class="side-link">
+          <span class="side-ico">🎙️</span><span>Webinars &amp; Stories</span>
+        </a>
+        <a href="/dashboard/alumni#tab-events" class="side-link">
+          <span class="side-ico">📅</span><span>Events &amp; QR Pass</span>
+        </a>
+        <a href="/dashboard/alumni#tab-notices" class="side-link" id="navNoticesLink">
+          <span class="side-ico">🔔</span><span>Notifications</span>
+          <span class="badge badge-count" data-notification-badge="{{ current_user.id }}" style="display: none;">0</span>
+        </a>
+        <a href="/dashboard/alumni#tab-network" class="side-link" id="navMessagesLink">
+          <span class="side-ico">🤝</span><span>Network &amp; Chat</span>
+          <span class="badge badge-count" data-pending-count style="display: none;">0</span>
+        </a>
+
         {% else %}
-          <a href="/" class="nav-item" data-i18n="nav_home">Home</a>
-          <select id="langSelector" aria-label="Language" class="form-control lang-select">
-            <option value="en">EN</option>
-            <option value="hi">हिन्दी</option>
-            <option value="mr">मराठी</option>
-          </select>
-          <a href="/login" class="btn btn-primary btn-sm" data-i18n="nav_signin">Sign In</a>
+        <div class="side-label">Student Panel</div>
+        <a href="/dashboard/student#tab-ai" class="side-link">
+          <span class="side-ico">🤖</span><span>AI Matches &amp; Skill Gap</span>
+        </a>
+        <a href="/dashboard/student#tab-directory" class="side-link">
+          <span class="side-ico">🔎</span><span>Alumni Directory</span>
+        </a>
+        <a href="/dashboard/student#tab-jobs" class="side-link">
+          <span class="side-ico">💼</span><span>Jobs &amp; Tracker</span>
+        </a>
+        <a href="/dashboard/student#tab-mentorship" class="side-link">
+          <span class="side-ico">🗓️</span><span>Sessions &amp; Resume Review</span>
+        </a>
+        <a href="/dashboard/student#tab-events" class="side-link">
+          <span class="side-ico">📅</span><span>Events &amp; QR Pass</span>
+        </a>
+        <a href="/dashboard/student#tab-notices" class="side-link" id="navNoticesLink">
+          <span class="side-ico">🔔</span><span>Notifications</span>
+          <span class="badge badge-count" data-notification-badge="{{ current_user.id }}" style="display: none;">0</span>
+        </a>
+        <a href="/dashboard/student#tab-network" class="side-link" id="navMessagesLink">
+          <span class="side-ico">💬</span><span>Connect &amp; Chat</span>
+          <span class="badge badge-count" data-pending-count style="display: none;">0</span>
+        </a>
         {% endif %}
-      </div>
-    </div>
-  </nav>
 
-  <!-- Flash Messages / Alerts Container -->
-  <div class="container" style="padding-top: 1rem; padding-bottom: 0;">
-    {% if success_msg %}
-      <div class="alert alert-success">
-        <span>✅ {{ success_msg }}</span>
+        <a href="/community" class="side-link">
+          <span class="side-ico">🌍</span><span>Community &amp; Map</span>
+        </a>
+        <a href="/profile" class="side-link" data-i18n="nav_profile">
+          <span class="side-ico">👤</span><span>My Profile</span>
+        </a>
+      {% else %}
+        <a href="/" class="side-link" data-i18n="nav_home">
+          <span class="side-ico">🏠</span><span>Home</span>
+        </a>
+        <a href="/login" class="side-link" data-i18n="nav_signin">
+          <span class="side-ico">🔑</span><span>Sign In</span>
+        </a>
+      {% endif %}
+    </nav>
+
+    {% if current_user %}
+      <div class="side-foot">
+        <div class="side-user">
+          {% if current_user_profile and current_user_profile.avatar_url %}
+            <img src="{{ current_user_profile.avatar_url }}" alt="Avatar" class="user-avatar-sm">
+          {% else %}
+            <span class="user-avatar-sm">{{ (current_user.full_name[:1] | upper) if current_user.full_name else '?' }}</span>
+          {% endif %}
+          <div class="side-user-meta">
+            <span class="side-user-name">{{ current_user.full_name }}</span>
+            <span class="side-user-role">{{ current_user.role | capitalize }}</span>
+          </div>
+        </div>
+        <a href="/logout" class="btn btn-secondary btn-sm side-logout" data-i18n="nav_logout">🚪 Logout</a>
       </div>
     {% endif %}
-    {% if error_msg %}
-      <div class="alert alert-danger">
-        <span>⚠️ {{ error_msg }}</span>
+  </aside>
+
+  <!-- ============ Main Area ============ -->
+  <div class="app-main">
+
+    <!-- Top Bar -->
+    <header class="app-topbar">
+      <button type="button" class="topbar-menu" id="sidebarToggleBtn" aria-label="Toggle Menu">☰</button>
+
+      {% if current_user %}
+        <div class="topbar-search">
+          <span class="topbar-search-ico">🔍</span>
+          <input type="search" id="topbarSearch" placeholder="Search anything..." autocomplete="off" aria-label="Search this page">
+        </div>
+        <div class="topbar-actions">
+          <a href="/dashboard/{{ current_user.role }}#tab-notices" class="topbar-icon" aria-label="Notices" id="topbarNoticesLink">
+            🔔
+            <span class="badge badge-count" data-notification-badge="{{ current_user.id }}" style="display: none;">0</span>
+          </a>
+          <a href="/profile" class="topbar-avatar" aria-label="My Profile" title="My Profile">
+            {% if current_user_profile and current_user_profile.avatar_url %}
+              <img src="{{ current_user_profile.avatar_url }}" alt="Avatar">
+            {% else %}
+              <span>{{ (current_user.full_name[:1] | upper) if current_user.full_name else '?' }}</span>
+            {% endif %}
+          </a>
+        </div>
+      {% endif %}
+    </header>
+
+    <!-- Flash Messages / Alerts Container -->
+    <div class="container" style="padding-top: 1rem; padding-bottom: 0;">
+      {% if success_msg %}
+        <div class="alert alert-success">
+          <span>✅ {{ success_msg }}</span>
+        </div>
+      {% endif %}
+      {% if error_msg %}
+        <div class="alert alert-danger">
+          <span>⚠️ {{ error_msg }}</span>
+        </div>
+      {% endif %}
+      {% if info_msg %}
+        <div class="alert alert-info">
+          <span>ℹ️ {{ info_msg }}</span>
+        </div>
+      {% endif %}
+      <div id="liveActivityBanner" class="alert alert-info" style="display: none; justify-content: space-between; align-items: center;">
+        <span id="liveActivityText"></span>
+        <a href="" id="liveActivityAction" class="btn btn-primary btn-sm">View Update</a>
       </div>
-    {% endif %}
-    {% if info_msg %}
-      <div class="alert alert-info">
-        <span>ℹ️ {{ info_msg }}</span>
-      </div>
-    {% endif %}
-    <div id="liveActivityBanner" class="alert alert-info" style="display: none; justify-content: space-between; align-items: center;">
-      <span id="liveActivityText"></span>
-      <a href="" id="liveActivityAction" class="btn btn-primary btn-sm">View Update</a>
     </div>
+
+    <!-- Main Page Content -->
+    <main class="container">
+      {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer -->
+    <footer>
+      <div class="footer-inner">
+        <span class="footer-brand">🎓 Alumni Tracking &amp; Networking Portal</span>
+        <span class="footer-meta">Role Segregated &bull; Secure Hashed Passwords &bull; Verified Connection Messaging</span>
+        <span>&copy; {{ 2026 }} ASM College. All Rights Reserved.</span>
+      </div>
+    </footer>
   </div>
-
-  <!-- Main Page Content -->
-  <main class="container">
-    {% block content %}{% endblock %}
-  </main>
-
-  <!-- Footer -->
-  <footer>
-    <div class="footer-inner">
-      <span class="footer-brand">🎓 Alumni Tracking &amp; Networking Portal</span>
-      <span class="footer-meta">Role Segregated &bull; Secure Hashed Passwords &bull; Verified Connection Messaging</span>
-      <span>&copy; {{ 2026 }} ASM College. All Rights Reserved.</span>
-    </div>
-  </footer>
 
   <script>
     window.attachRegistrationValidation = function(config) {
@@ -194,55 +312,76 @@
       });
     };
 
+    // ---- Fixed sidebar drawer (mobile) -------------------------------------
+    // Bound immediately with delegated events (not waiting on DOMContentLoaded)
+    // so the hamburger works on every page even if a page-level script fails.
+    (function initSidebarDrawer() {
+      if (window.__sidebarDrawerBound) return;
+      window.__sidebarDrawerBound = true;
+      const setSidebar = (open) => document.body.classList.toggle("sidebar-open", open);
+      const isMobileViewport = () =>
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(max-width: 1024px)").matches;
+
+      document.addEventListener("click", (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        if (target.closest("#sidebarToggleBtn")) {
+          setSidebar(!document.body.classList.contains("sidebar-open"));
+        } else if (target.id === "appBackdrop") {
+          setSidebar(false);
+        } else if (target.closest(".side-nav .side-link") && isMobileViewport()) {
+          setSidebar(false);
+        }
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setSidebar(false);
+      });
+      // Leaving desktop width drops stale drawer state, so returning to the
+      // mobile layout always starts with a clean, closed drawer.
+      window.addEventListener("resize", () => {
+        if (window.innerWidth > 1024) setSidebar(false);
+      });
+    })();
+
     document.addEventListener("DOMContentLoaded", () => {
-      // Mobile navbar toggle
-      const navToggleBtn = document.getElementById("navToggleBtn");
-      const navLinks = document.getElementById("navLinks");
-      if (navToggleBtn && navLinks) {
-        navToggleBtn.addEventListener("click", () => navLinks.classList.toggle("open"));
-      }
 
-      // Multi-language UI switcher (EN / HI / MR)
-      const I18N = {
-        en: { nav_dashboard: "Dashboard", nav_community: "🌍 Community & Map", nav_notices: "Notices", nav_messages: "Messages", nav_profile: "My Profile", nav_logout: "Logout", nav_home: "Home", nav_signin: "Sign In" },
-        hi: { nav_dashboard: "डैशबोर्ड", nav_community: "🌍 कम्युनिटी व मैप", nav_notices: "सूचनाएँ", nav_messages: "संदेश", nav_profile: "प्रोफ़ाइल", nav_logout: "लॉगआउट", nav_home: "होम", nav_signin: "साइन इन" },
-        mr: { nav_dashboard: "डॅशबोर्ड", nav_community: "🌍 समुदाय व नकाशा", nav_notices: "सूचना", nav_messages: "संदेश", nav_profile: "प्रोफाइल", nav_logout: "लॉगआउट", nav_home: "मुख्यपृष्ठ", nav_signin: "लॉगिन" }
-      };
-      const langSelect = document.getElementById("langSelector");
-      const applyLang = (lang) => {
-        const dict = I18N[lang] || I18N.en;
-        document.querySelectorAll("[data-i18n]").forEach(el => {
-          const key = el.getAttribute("data-i18n");
-          if (dict[key]) el.textContent = dict[key];
-        });
-      };
-      if (langSelect) {
-        const savedLang = localStorage.getItem("portal-lang") || "en";
-        langSelect.value = savedLang;
-        applyLang(savedLang);
-        langSelect.addEventListener("change", () => {
-          localStorage.setItem("portal-lang", langSelect.value);
-          applyLang(langSelect.value);
+      // ---- Top bar search: filter visible rows/cards on this page ----
+      const searchInput = document.getElementById("topbarSearch");
+      if (searchInput) {
+        searchInput.addEventListener("input", () => {
+          const q = searchInput.value.trim().toLowerCase();
+          document.querySelectorAll("main .row-item, main .card-item, main .notice-item, main tbody tr").forEach(el => {
+            el.style.display = (!q || el.textContent.toLowerCase().includes(q)) ? "" : "none";
+          });
         });
       }
 
-      // Highlight the active nav item for the current page
-      const markActiveNav = () => {
+      // Highlight the active nav item for the current page / tab
+      const markActiveNav = (activeTabId = null) => {
         const path = window.location.pathname;
-        document.querySelectorAll(".nav-links .nav-item").forEach(item => {
+        const hash = activeTabId ? `#${activeTabId}` : window.location.hash;
+        document.querySelectorAll(".side-nav .side-link").forEach(item => {
           const href = item.getAttribute("href") || "";
-          if (!href || href.startsWith("/dashboard/") && href.includes("#")) return;
+          if (!href) return;
+          if (href.includes("#tab-")) {
+            const [basePath, tabHash] = href.split("#");
+            const isTabMatch = path === basePath && (`#${tabHash}` === hash);
+            item.classList.toggle("active", isTabMatch);
+            return;
+          }
           const isHome = href === "/" && path === "/";
-          const isMatch = href !== "/" && path.startsWith(href.split("#")[0]);
-          item.classList.toggle("active", isHome || isMatch);
+          const isDashboardDefault = href === path && (!hash || !hash.startsWith("#tab-"));
+          const isOtherMatch = href !== "/" && !href.startsWith("/dashboard/") && path.startsWith(href);
+          item.classList.toggle("active", isHome || isDashboardDefault || isOtherMatch);
         });
       };
-      markActiveNav();
 
       const currentUserId = {{ current_user.id if current_user else 'null' }};
       const currentUserRole = {{ (current_user.role | tojson) if current_user else 'null' }};
       const lists = Array.from(document.querySelectorAll(".notification-list"));
       const storageKey = currentUserId ? `portal-read-notifications:${currentUserId}` : null;
+      const seenStorageKey = currentUserId ? `portal-last-seen-notification:${currentUserId}` : null;
 
       let readIds = new Set();
       if (storageKey) {
@@ -254,14 +393,62 @@
       }
       let showRead = false;
 
-      const updateNotificationCounters = (unreadTotal) => {
+      // Broadcasts addressed to this user (own sends excluded server-side).
+      const knownNotificationIds = new Set(
+        {{ (nav_notification_ids | tojson) if nav_notification_ids is defined else "[]" }}
+      );
+      let lastSeenNotificationId = 0;
+      if (seenStorageKey) {
+        try {
+          lastSeenNotificationId = parseInt(localStorage.getItem(seenStorageKey) || "0", 10) || 0;
+        } catch (error) {
+          console.error("Could not load seen-notification state.", error);
+        }
+      }
+
+      const unseenNotificationCount = () =>
+        Array.from(knownNotificationIds).filter((id) => Number(id) > lastSeenNotificationId).length;
+
+      const updateNotificationBadges = (unseenTotal) => {
+        if (!currentUserId) return;
+        document.querySelectorAll(`[data-notification-badge="${currentUserId}"]`).forEach(badge => {
+          badge.textContent = unseenTotal;
+          badge.style.display = unseenTotal > 0 ? "inline-flex" : "none";
+        });
+      };
+
+      const updateUnreadCounters = (unreadTotal) => {
         if (!currentUserId) return;
         document.querySelectorAll(`[data-notification-count="${currentUserId}"]`).forEach(counter => {
           counter.textContent = unreadTotal;
-          if (counter.closest(".nav-item")) {
-            counter.style.display = unreadTotal > 0 ? "inline-flex" : "none";
-          }
         });
+      };
+
+      const syncNotificationBadges = () => updateNotificationBadges(unseenNotificationCount());
+
+      const markNotifsSeen = async () => {
+        if (!currentUserId) return;
+        if (!knownNotificationIds.size) {
+          try {
+            const res = await fetch("/api/activity");
+            if (res.ok) {
+              const data = await res.json();
+              (data.notification_ids || []).forEach((id) => knownNotificationIds.add(Number(id)));
+            }
+          } catch (_) {}
+        }
+        const latest = knownNotificationIds.size ? Math.max(...Array.from(knownNotificationIds)) : 0;
+        if (latest > lastSeenNotificationId) {
+          lastSeenNotificationId = latest;
+          if (seenStorageKey) {
+            try {
+              localStorage.setItem(seenStorageKey, String(lastSeenNotificationId));
+            } catch (error) {
+              console.error("Could not save seen-notification state.", error);
+            }
+          }
+        }
+        syncNotificationBadges();
       };
 
       const syncNotifications = () => {
@@ -286,7 +473,8 @@
           }
         });
 
-        updateNotificationCounters(unreadIds.size);
+        updateUnreadCounters(unreadIds.size);
+        syncNotificationBadges();
 
         document.querySelectorAll("[data-toggle-read-notifications]").forEach(btn => {
           btn.textContent = showRead ? "Hide Read" : "Show Read";
@@ -299,6 +487,23 @@
           const toggleBtn = event.target.closest("[data-toggle-read-notifications]");
           if (toggleBtn) {
             showRead = !showRead;
+            syncNotifications();
+            return;
+          }
+
+          const markAllBtn = event.target.closest("[data-mark-all-notifications-read]");
+          if (markAllBtn) {
+            lists.forEach(list => {
+              list.querySelectorAll("[data-notification-id]").forEach(card => {
+                readIds.add(String(card.dataset.notificationId));
+              });
+            });
+            if (storageKey) {
+              try {
+                localStorage.setItem(storageKey, JSON.stringify(Array.from(readIds)));
+              } catch (_) {}
+            }
+            markNotifsSeen();
             syncNotifications();
             return;
           }
@@ -320,9 +525,58 @@
         });
       }
 
-      // Live activity polling for notifications, requests, and messages
+      syncNotificationBadges();
+
+      // Unified tab switching across sidebar links, topbar bells, and in-page buttons
+      window.showDashboardTab = (tabId) => {
+        const target = document.getElementById(tabId);
+        if (!target || !target.classList.contains("tab-content")) return false;
+        document.querySelectorAll(".tab-content").forEach(el => { el.style.display = "none"; });
+        target.style.display = "block";
+        document.querySelectorAll(".tab-btn").forEach(b => {
+          b.classList.toggle("active", (b.getAttribute("onclick") || "").includes(`'${tabId}'`));
+        });
+        markActiveNav(tabId);
+        if (tabId === "tab-notices") markNotifsSeen();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return true;
+      };
+
+      document.addEventListener("click", (event) => {
+        const link = event.target instanceof Element ? event.target.closest("a[href*='#tab-']") : null;
+        if (!link) return;
+        const href = link.getAttribute("href") || "";
+        const [basePath, tabId] = href.split("#");
+        if (basePath === window.location.pathname && tabId && window.showDashboardTab(tabId)) {
+          event.preventDefault();
+          if (window.location.hash !== `#${tabId}`) {
+            history.replaceState(null, "", `#${tabId}`);
+          }
+        } else if (tabId === "tab-notices") {
+          markNotifsSeen();
+        }
+      });
+
+      const openTabFromHash = () => {
+        const id = (window.location.hash || "").substring(1);
+        if (id && id.startsWith("tab-")) {
+          window.showDashboardTab(id);
+        } else {
+          const firstTab = document.querySelector(".tab-content");
+          markActiveNav(firstTab ? firstTab.id : null);
+        }
+      };
+      openTabFromHash();
+      window.addEventListener("hashchange", openTabFromHash);
+
+      // Live activity polling for notifications, requests, and messages (starts after 15s)
       if (currentUserId && currentUserRole) {
-        let baseline = null;
+        let baseline = {
+          notifications_count: knownNotificationIds.size,
+          latest_notification_id: knownNotificationIds.size ? Math.max(...Array.from(knownNotificationIds)) : 0,
+          pending_requests_count: {{ (nav_pending_count | int) if nav_pending_count is defined else 0 }},
+          latest_message_id: null,
+        };
         const banner = document.getElementById("liveActivityBanner");
         const bannerText = document.getElementById("liveActivityText");
         const bannerAction = document.getElementById("liveActivityAction");
@@ -335,19 +589,16 @@
             if (!res.ok) return;
             const data = await res.json();
 
-            const unreadCount = Array.isArray(data.notification_ids)
-              ? data.notification_ids.filter(id => !readIds.has(String(id))).length
-              : data.notifications_count;
-
-            if (!lists.length) {
-              updateNotificationCounters(unreadCount);
+            if (Array.isArray(data.notification_ids)) {
+              data.notification_ids.forEach((id) => knownNotificationIds.add(Number(id)));
             }
+            syncNotificationBadges();
             document.querySelectorAll("[data-pending-count]").forEach(badge => {
               badge.textContent = data.pending_requests_count;
               badge.style.display = data.pending_requests_count > 0 ? "inline-flex" : "none";
             });
 
-            if (baseline === null) {
+            if (baseline.latest_message_id === null) {
               baseline = data;
               return;
             }
@@ -377,13 +628,10 @@
                 banner.style.display = "flex";
               }
             }
-          } catch (_) {
-            // Ignore transient network errors during background polling
-          }
+          } catch (_) {}
         };
 
-        pollActivity();
-        setInterval(pollActivity, 10000);
+        setInterval(pollActivity, 15000);
       }
     });
   </script>

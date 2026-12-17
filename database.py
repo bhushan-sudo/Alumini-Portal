@@ -1072,7 +1072,8 @@ def get_user_activity_summary(user_id: int, role: str) -> Dict[str, Any]:
     """Returns lightweight counts and latest IDs for live activity polling."""
     pending_count = len(get_pending_requests(user_id))
     connections_count = len(get_accepted_connections(user_id))
-    notifs = get_notifications_for_role(role)
+    # Broadcasts addressed to this user — never count your own sends.
+    notifs = [n for n in get_notifications_for_role(role) if n.get("sender_id") != user_id]
     if USE_SUPABASE_API:
         latest_msg = _sb().table("messages").select("id").or_(
             f"sender_id.eq.{user_id},receiver_id.eq.{user_id}"
