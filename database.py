@@ -80,6 +80,8 @@ def _sb_strip_missing_col(table: str, op: str, payload: Dict[str, Any], match_co
     """Executes insert/update/upsert and strips any unmigrated optional V2 column if PostgREST rejects it."""
     data = dict(payload)
     for _ in range(len(data) + 1):
+        if not data and op in ("update", "upsert"):
+            return None
         try:
             q = _sb().table(table)
             if op == "insert":
@@ -618,8 +620,12 @@ def set_email_verified(user_id: int, is_verified: bool = True) -> bool:
     """Sets the email_verified flag on a user account (e.g. after OTP
     verification during self-registration)."""
     if USE_SUPABASE_API:
-        res = _sb().table("users").update({"email_verified": 1 if is_verified else 0}).eq("id", user_id).execute()
-        return bool(res.data)
+        res = _sb_strip_missing_col(
+            "users", "update",
+            {"email_verified": 1 if is_verified else 0},
+            "id", user_id,
+        )
+        return True if res is None else bool(res.data)
     conn = get_db_connection()
     cur = conn.cursor()
     cur.execute("UPDATE users SET email_verified = ? WHERE id = ?", (1 if is_verified else 0, user_id))

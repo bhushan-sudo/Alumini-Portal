@@ -313,6 +313,13 @@ async def index(request: Request):
 
 # ─── Shared auth & verification helpers (form routes + JSON APIs) ────────────
 
+def _is_email_verified(user: dict) -> bool:
+    """Checks email_verified when the column exists; defaults to True on un-migrated Supabase tables."""
+    if "email_verified" not in user:
+        return True
+    return bool(user.get("email_verified"))
+
+
 def authenticate_user(email: str, password: str):
     """Backend login check shared by POST /login and POST /api/auth/login.
     Returns (user, None) on success or (None, error_message)."""
@@ -347,7 +354,7 @@ def authenticate_user(email: str, password: str):
         return None, "This account has been deactivated. Please contact the administrator."
 
     # Email verification gate: only verified-email accounts may sign in (non-admin)
-    if user["role"] != "admin" and not user.get("email_verified"):
+    if user["role"] != "admin" and not _is_email_verified(user):
         return None, "Your email address has not been verified yet. Please verify your email before signing in."
 
     approval = user.get("approval_status", "approved")
@@ -691,7 +698,7 @@ def forgot_password_submit(request: Request, email: str = Form(...)):
             "error": "No registered account found with that email address.", "success_msg": None,
         })
 
-    if not user.get("email_verified"):
+    if not _is_email_verified(user):
         return templates.TemplateResponse("forgot_password.html", {
             "request": request, "current_user": None, "current_user_profile": None,
             "step": "request", "email": clean_email, "demo_code": None,
@@ -739,7 +746,7 @@ def reset_password_submit(
             "error": "No registered account found with that email address.", "success_msg": None,
         })
 
-    if not check_user.get("email_verified"):
+    if not _is_email_verified(check_user):
         return templates.TemplateResponse("forgot_password.html", {
             "request": request, "current_user": None, "current_user_profile": None,
             "step": "reset", "email": email.strip().lower(), "demo_code": None,

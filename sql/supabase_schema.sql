@@ -27,9 +27,14 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash   TEXT         NOT NULL,
     role            user_role    NOT NULL,
     full_name       TEXT         NOT NULL,
+    approval_status TEXT         NOT NULL DEFAULT 'approved',
+    email_verified  INTEGER      NOT NULL DEFAULT 0,
     is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'approved';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users (LOWER(email));
 CREATE INDEX IF NOT EXISTS idx_users_role  ON users (role);
