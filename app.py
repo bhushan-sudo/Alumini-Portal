@@ -346,6 +346,10 @@ def authenticate_user(email: str, password: str):
                           "inbox at /verify-email to activate this account.")
         return None, "This account has been deactivated. Please contact the administrator."
 
+    # Email verification gate: only verified-email accounts may sign in (non-admin)
+    if user["role"] != "admin" and not user.get("email_verified"):
+        return None, "Your email address has not been verified yet. Please verify your email before signing in."
+
     approval = user.get("approval_status", "approved")
     if approval == "pending":
         if user["role"] == "admin":
@@ -412,6 +416,7 @@ def complete_registration(context: dict):
         user_id = db.create_user(context["email"], context["password_hash"], context["role"],
                                  context["full_name"], approval_status="pending")
         db.upsert_profile(user_id, {})
+        db.set_email_verified(user_id, True)
         db.log_audit(user_id, "REGISTER_OTP_VERIFIED",
                      f"{context['role']} registration verified via email OTP")
     except Exception as e:
@@ -686,6 +691,13 @@ def forgot_password_submit(request: Request, email: str = Form(...)):
             "error": "No registered account found with that email address.", "success_msg": None,
         })
 
+    if not user.get("email_verified"):
+        return templates.TemplateResponse("forgot_password.html", {
+            "request": request, "current_user": None, "current_user_profile": None,
+            "step": "request", "email": clean_email, "demo_code": None,
+            "error": "Your email address has not been verified yet. Please verify your email before requesting a password reset.", "success_msg": None,
+        })
+
     # Reset OTPs live in the centralised otp_service (5 min, hashed, rate-limited)
     code, err = otp_service.issue(clean_email, "reset",
                                   context={"user_id": user["id"]}, user_id=user["id"])
@@ -720,6 +732,20 @@ def reset_password_submit(
 ):
     # Validate password strength cleanly using shared helper
     check_user = db.get_user_by_email(email)
+    if not check_user:
+        return templates.TemplateResponse("forgot_password.html", {
+            "request": request, "current_user": None, "current_user_profile": None,
+            "step": "reset", "email": email.strip().lower(), "demo_code": None,
+            "error": "No registered account found with that email address.", "success_msg": None,
+        })
+
+    if not check_user.get("email_verified"):
+        return templates.TemplateResponse("forgot_password.html", {
+            "request": request, "current_user": None, "current_user_profile": None,
+            "step": "reset", "email": email.strip().lower(), "demo_code": None,
+            "error": "Your email address has not been verified yet. Please verify your email before resetting your password.", "success_msg": None,
+        })
+
     val_err = services.validate_registration_input(
         check_user["role"] if check_user else "alumni",
         check_user["full_name"] if check_user else "Portal User",

@@ -449,6 +449,7 @@ def _init_sqlite_tables(cursor):
         "ALTER TABLE jobs ADD COLUMN is_referral INTEGER DEFAULT 0",
         "ALTER TABLE jobs ADD COLUMN referred_student_id INTEGER",
         "ALTER TABLE notifications ADD COLUMN batch_target TEXT DEFAULT 'all'",
+        "ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0",
     ]
     for stmt in alter_statements:
         try:
@@ -483,6 +484,7 @@ def init_db():
                 "password_hash": admin_pwd,
                 "role": "admin",
                 "full_name": "Dr. Ramesh Sharma (HOD - CSE)",
+                "email_verified": True,
             }).execute().data
             admin_id = inserted[0]["id"]
             _sb().table("profiles").upsert({
@@ -512,8 +514,8 @@ def init_db():
     if not admin:
         admin_pwd = hash_password("admin123")
         admin_id = _insert_id(cursor, '''
-            INSERT INTO users (email, password_hash, role, full_name)
-            VALUES (?, ?, 'admin', 'Dr. Ramesh Sharma (HOD - CSE)')
+            INSERT INTO users (email, password_hash, role, full_name, email_verified)
+            VALUES (?, ?, 'admin', 'Dr. Ramesh Sharma (HOD - CSE)', 1)
         ''', ("admin@portal.edu", admin_pwd))
         cursor.execute('''
             INSERT INTO profiles (user_id, department, designation, bio)
@@ -523,6 +525,9 @@ def init_db():
             INSERT INTO notifications (sender_id, target_role, title, content)
             VALUES (?, 'all', 'Welcome to Alumni Tracking & Networking Portal', 'Welcome to the centralized portal for Alumni, Students, and Administration. Connect, mentor, and explore opportunities!')
         ''', (admin_id,))
+
+    # Ensure the admin account is always treated as email-verified
+    cursor.execute("UPDATE users SET email_verified = 1 WHERE role = 'admin'")
 
     conn.commit()
     conn.close()
@@ -596,13 +601,28 @@ def activate_user(user_id: int) -> bool:
     if USE_SUPABASE_API:
         res = _sb_strip_missing_col(
             "users", "update",
-            {"is_active": True, "approval_status": "approved"},
+            {"is_active": True, "approval_status": "approved", "email_verified": 1},
             "id", user_id,
         )
         return bool(res and res.data)
     conn = get_db_connection()
     cur = conn.cursor()
-    cur.execute("UPDATE users SET is_active = 1, approval_status = 'approved' WHERE id = ?", (user_id,))
+    cur.execute("UPDATE users SET is_active = 1, approval_status = 'approved', email_verified = 1 WHERE id = ?", (user_id,))
+    ok = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok
+
+
+def set_email_verified(user_id: int, is_verified: bool = True) -> bool:
+    """Sets the email_verified flag on a user account (e.g. after OTP
+    verification during self-registration)."""
+    if USE_SUPABASE_API:
+        res = _sb().table("users").update({"email_verified": 1 if is_verified else 0}).eq("id", user_id).execute()
+        return bool(res.data)
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE users SET email_verified = ? WHERE id = ?", (1 if is_verified else 0, user_id))
     ok = cur.rowcount > 0
     conn.commit()
     conn.close()
