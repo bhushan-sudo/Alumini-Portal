@@ -1599,6 +1599,31 @@ tr:hover td { background-color: #f8faf7; }
    Home: portal cards, hero, highlights, features
    ========================================================================== */
 
+/* Hero background image — full-width campus/alumni photo overlay */
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  background-image: url("https://images.unsplash.com/photo-1541339907198-e08352acf3cf?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: grayscale(30%) brightness(0.88) contrast(1.05);
+  z-index: -2;
+}
+
+.hero-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    rgba(74, 124, 89, 0.55) 0%,
+    rgba(61, 104, 73, 0.72) 45%,
+    rgba(47, 79, 60, 0.88) 100%
+  );
+  z-index: 1;
+}
+
 .portal-card {
   background: #ffffff;
   border-radius: var(--radius-lg);
@@ -1658,27 +1683,24 @@ tr:hover td { background-color: #f8faf7; }
 
 .hero {
   position: relative;
-  background: #ffffff;
-  color: var(--text-main);
+  background: transparent;
+  color: #ffffff;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  padding: 3.5rem 2rem;
+  padding: 4rem 2rem;
   text-align: center;
   margin-bottom: 1.75rem;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
   isolation: isolate;
+  min-height: 420px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(600px 320px at 8% 0%, rgba(74, 124, 89, 0.10), transparent 60%),
-    radial-gradient(560px 340px at 95% 100%, rgba(74, 144, 168, 0.09), transparent 60%),
-    radial-gradient(420px 260px at 60% -10%, rgba(192, 138, 45, 0.07), transparent 60%);
-  z-index: -1;
+.hero .hero-bg {
+  filter: grayscale(30%) brightness(0.88) contrast(1.05);
 }
 
 .hero::after {
@@ -1686,79 +1708,46 @@ tr:hover td { background-color: #f8faf7; }
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(74, 124, 89, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(74, 124, 89, 0.05) 1px, transparent 1px);
+    linear-gradient(rgba(74, 124, 89, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74, 124, 89, 0.06) 1px, transparent 1px);
   background-size: 44px 44px;
   mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
   -webkit-mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
-  z-index: -1;
+  z-index: 1;
 }
 
 .hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.35rem 0.95rem;
-  font-size: 0.76rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: var(--primary-light);
-  border: 1px solid #d3e3cd;
-  color: var(--primary-deep);
-  border-radius: var(--radius-pill);
-  margin-bottom: 1.25rem;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: #ffffff;
 }
 
-.hero h1 {
-  font-size: clamp(1.85rem, 4.4vw, 2.9rem);
-  font-weight: 800;
-  margin-bottom: 0.9rem;
-  letter-spacing: -0.035em;
-  line-height: 1.12;
-  color: var(--text-main);
-}
+.hero-eyebrow::before { content: ""; }
 
-.hero h1 em {
-  font-style: normal;
-  background: linear-gradient(100deg, #4a7c59 0%, #4a90a8 55%, #c08a2d 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.hero h1 { color: #ffffff; }
 
 .hero p {
-  font-size: clamp(0.95rem, 1.6vw, 1.08rem);
-  color: var(--text-muted);
-  max-width: 700px;
-  margin: 0 auto 1.85rem auto;
-  line-height: 1.65;
-}
-
-.hero-actions {
-  display: flex;
-  justify-content: center;
-  gap: 0.85rem;
-  flex-wrap: wrap;
+  color: rgba(255, 255, 255, 0.95);
 }
 
 .hero-trust {
-  margin-top: 2rem;
-  padding-top: 1.35rem;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: center;
-  gap: 2.25rem;
-  flex-wrap: wrap;
-  font-size: 0.8rem;
-  color: var(--text-muted);
+  border-top-color: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.95);
 }
 
 .hero-trust strong {
-  display: block;
-  font-size: 1.25rem;
-  color: var(--text-main);
-  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.btn-hero-outline {
+  background-color: rgba(255, 255, 255, 0.95);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.btn-hero-outline:hover {
+  background-color: #ffffff;
+  border-color: #ffffff;
+  color: var(--primary-hover);
 }
 
 .highlight-item {
@@ -2016,6 +2005,60 @@ footer a:hover { color: var(--primary-hover); }
 }
 
 /* ==========================================================================
+   Enhanced Hover Effects — cards, stat boxes, portal cards, feature cards
+   ========================================================================== */
+
+.card:hover {
+  border-color: #cfe3c9;
+  box-shadow: var(--shadow-md);
+  transform: translateY(-3px);
+}
+
+.stat-box:hover {
+  transform: translateY(-5px);
+  box-shadow: var(--shadow-lg);
+  border-color: #cfe3c9;
+}
+
+.portal-card:hover {
+  transform: translateY(-8px) scale(1.02);
+  box-shadow: var(--shadow-lg);
+  border-color: #cfe3c9;
+}
+
+.feature-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+  border-color: #cfe3c9;
+}
+
+.row-item:hover {
+  border-color: #cfe3c9;
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.notice-item:hover {
+  transform: translateX(4px);
+  box-shadow: var(--shadow-md);
+}
+
+.btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px -14px rgba(74, 124, 89, 0.6);
+}
+
+/* Hero background parallax on hover */
+.hero:hover .hero-bg {
+  transform: scale(1.03);
+  transition: transform 1s var(--ease);
+}
+
+.hero-bg {
+  transition: transform 1s var(--ease);
+}
+
+/* ==========================================================================
    Responsive — sidebar becomes an off-canvas drawer, grids stay fluid
    ========================================================================== */
 
@@ -2045,7 +2088,19 @@ footer a:hover { color: var(--primary-hover); }
   .container { padding: 0 1.25rem; }
   .grid-4 { grid-template-columns: repeat(2, 1fr); }
   .grid-3 { grid-template-columns: repeat(2, 1fr); }
-  .hero { padding: 2.75rem 1.5rem; }
+
+  .hero {
+    padding: 3rem 1.5rem;
+    min-height: 340px;
+  }
+
+  .hero-trust { gap: 1.5rem; font-size: 0.75rem; }
+  .hero-trust strong { font-size: 1.1rem; }
+
+  .portal-card { padding: 1.6rem 1.2rem; }
+  .feature-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+  .stat-value { font-size: 1.6rem; }
 }
 
 @media (max-width: 768px) {
@@ -2104,9 +2159,22 @@ footer a:hover { color: var(--primary-hover); }
 
   .dash-layout.sidebar-collapsed .dash-sidebar { display: flex; }
 
-  .hero { padding: 2.25rem 1.15rem; border-radius: 18px; }
-  .hero-trust { gap: 1.35rem; }
-  .hero-actions .btn { width: 100%; }
+  .hero {
+    padding: 2.5rem 1.15rem;
+    min-height: 300px;
+  }
+
+  .hero-actions { flex-direction: column; gap: 0.75rem; }
+  .hero-actions .btn { width: 100%; justify-content: center; }
+
+  .hero-trust { gap: 1rem; flex-direction: column; align-items: center; text-align: center; }
+  .hero-trust strong { font-size: 1.2rem; }
+
+  .portal-card { padding: 1.6rem 1.2rem; margin-bottom: 1rem; }
+  .feature-card { padding: 1rem 1.1rem; }
+  .stat-box { padding: 1rem; gap: 0.7rem; }
+  .stat-value { font-size: 1.5rem; }
+  .stat-icon { width: 40px; height: 40px; font-size: 1.2rem; }
 
   .chat-container { height: 70vh; min-height: 420px; }
   .chat-bubble { max-width: 88%; }
@@ -2130,4 +2198,13 @@ footer a:hover { color: var(--primary-hover); }
   .page-header h1 { font-size: 1.35rem; }
   .topbar-actions { gap: 0.4rem; }
   .topbar-icon, .topbar-avatar { width: 36px; height: 36px; }
+
+  .hero { padding: 2rem 1rem; min-height: 280px; }
+  .hero p { font-size: 0.92rem; margin-bottom: 1.5rem; }
+  .hero-trust { gap: 0.8rem; }
+
+  .portal-card { padding: 1.4rem 1rem; }
+  .portal-icon { width: 64px; height: 64px; font-size: 2.2rem; }
+  .feature-grid { grid-template-columns: 1fr; }
+  .stat-box { flex-direction: column; text-align: center; gap: 0.6rem; }
 }
