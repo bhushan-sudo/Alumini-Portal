@@ -519,7 +519,8 @@ main.container {
   padding: 1.4rem 1.5rem;
   margin-bottom: 1.5rem;
   box-shadow: var(--shadow);
-  transition: box-shadow var(--speed) var(--ease), border-color var(--speed) var(--ease);
+  transition: transform var(--speed) var(--ease), box-shadow var(--speed) var(--ease),
+    border-color var(--speed) var(--ease);
 }
 
 .card:hover {
@@ -554,6 +555,8 @@ main.container {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 1rem;
+  transition: transform var(--speed) var(--ease), box-shadow var(--speed) var(--ease),
+    border-color var(--speed) var(--ease);
 }
 
 /* ==========================================================================
@@ -1599,11 +1602,29 @@ tr:hover td { background-color: #f8faf7; }
    Home: portal cards, hero, highlights, features
    ========================================================================== */
 
+.home-page {
+  position: relative;
+  isolation: isolate;
+}
+
+.home-page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 24rem -1.75rem 0;
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(180deg, rgba(244, 246, 242, 0.48), rgba(244, 246, 242, 0.88)),
+    url("https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1920&q=80")
+      center / cover no-repeat;
+  pointer-events: none;
+}
+
 /* Hero background image — full-width campus/alumni photo overlay */
 .hero-bg {
   position: absolute;
   inset: 0;
-  background-image: url("https://images.unsplash.com/photo-1541339907198-e08352acf3cf?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80");
+  background-image: url("https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1920&q=80");
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -1697,6 +1718,7 @@ tr:hover td { background-color: #f8faf7; }
   display: flex;
   flex-direction: column;
   justify-content: center;
+  animation: fadeUp 0.55s var(--ease) both;
 }
 
 .hero .hero-bg {
@@ -1717,9 +1739,16 @@ tr:hover td { background-color: #f8faf7; }
 }
 
 .hero-eyebrow {
-  background: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-self: center;
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 43, 32, 0.58);
   border: 1px solid rgba(255, 255, 255, 0.5);
   color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
 }
 
 .hero-eyebrow::before { content: ""; }
@@ -2008,6 +2037,16 @@ footer a:hover { color: var(--primary-hover); }
    Enhanced Hover Effects — cards, stat boxes, portal cards, feature cards
    ========================================================================== */
 
+.card,
+.stat-box,
+.portal-card,
+.feature-card,
+.sub-card,
+.row-item,
+.notice-item {
+  animation: fadeUp 0.45s var(--ease) both;
+}
+
 .card:hover {
   border-color: #cfe3c9;
   box-shadow: var(--shadow-md);
@@ -2046,6 +2085,12 @@ footer a:hover { color: var(--primary-hover); }
 .btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 12px 24px -14px rgba(74, 124, 89, 0.6);
+}
+
+.sub-card:hover {
+  transform: translateY(-2px);
+  border-color: #d3e3cd;
+  box-shadow: var(--shadow);
 }
 
 /* Hero background parallax on hover */
@@ -2190,6 +2235,7 @@ footer a:hover { color: var(--primary-hover); }
 @media (max-width: 480px) {
   .container { padding: 0 0.9rem; }
   main.container { padding-top: 1rem; padding-bottom: 1.75rem; }
+  .home-page::before { inset: 20rem -0.5rem 0; }
   .btn { padding: 0.52rem 0.9rem; font-size: 0.85rem; }
   .stat-value { font-size: 1.45rem; }
   .stat-box { padding: 0.95rem 1rem; }
